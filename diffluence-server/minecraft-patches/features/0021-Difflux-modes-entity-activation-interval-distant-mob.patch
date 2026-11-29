@@ -1,0 +1,154 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sun, 29 Nov 2026 22:55:48 +0100
+Subject: [PATCH] Difflux modes: entity activation interval, distant mob AI
+ throttling
+
+
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index f851534fcfb7318ce92d0c57d79beb534dab0c01..feb8a61a54264b33d4c8fa37280c57331d62afef 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -122,6 +122,7 @@ public final class ActivationRange {
+      * @param world
+      */
+     public static void activateEntities(final Level world) {
++        if (difflux.Modes.ACTIVATION_INTERVAL > 1 && MinecraftServer.currentTick % difflux.Modes.ACTIVATION_INTERVAL != 0) return; // Difflux - modes
+         final int miscActivationRange = world.spigotConfig.miscActivationRange;
+         final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
+         final int animalActivationRange = world.spigotConfig.animalActivationRange;
+@@ -129,10 +130,10 @@ public final class ActivationRange {
+         final int waterActivationRange = world.spigotConfig.waterActivationRange;
+         final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
+         final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
+-        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.spigotConfig.wakeUpInactiveAnimals);
+-        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.spigotConfig.wakeUpInactiveVillagers);
+-        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.spigotConfig.wakeUpInactiveMonsters);
+-        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.spigotConfig.wakeUpInactiveFlying);
++        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveAnimals);
++        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveVillagers);
++        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveMonsters);
++        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveFlying);
+ 
+         int maxRange = Math.max(monsterActivationRange, animalActivationRange);
+         maxRange = Math.max(maxRange, raiderActivationRange);
+@@ -143,7 +144,7 @@ public final class ActivationRange {
+         maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
+ 
+         for (final Player player : world.players()) {
+-            player.activatedTick = MinecraftServer.currentTick;
++            player.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
+             if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
+                 continue;
+             }
+@@ -172,6 +173,7 @@ public final class ActivationRange {
+ 
+     // Difflux start - per-player activation in parallel (helper threads); the boxes are per task, not static
+     public static void diffluxActivateEntities(final Level world) {
++        if (difflux.Modes.ACTIVATION_INTERVAL > 1 && MinecraftServer.currentTick % difflux.Modes.ACTIVATION_INTERVAL != 0) return; // Difflux - modes
+         final java.util.List<? extends Player> players = world.players();
+         if (!difflux.Islands.ENABLED || players.size() < 4) {
+             activateEntities(world);
+@@ -184,10 +186,10 @@ public final class ActivationRange {
+         final int waterActivationRange = world.spigotConfig.waterActivationRange;
+         final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
+         final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
+-        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.spigotConfig.wakeUpInactiveAnimals);
+-        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.spigotConfig.wakeUpInactiveVillagers);
+-        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.spigotConfig.wakeUpInactiveMonsters);
+-        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.spigotConfig.wakeUpInactiveFlying);
++        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveAnimals);
++        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveVillagers);
++        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveMonsters);
++        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + difflux.Modes.ACTIVATION_INTERVAL, world.spigotConfig.wakeUpInactiveFlying);
+         int maxRange = Math.max(monsterActivationRange, animalActivationRange);
+         maxRange = Math.max(maxRange, raiderActivationRange);
+         maxRange = Math.max(maxRange, miscActivationRange);
+@@ -216,7 +218,7 @@ public final class ActivationRange {
+             final AABB[] boxes = new AABB[types.length];
+             for (int i = from; i < to; ++i) {
+                 final Player player = players.get(i);
+-                player.activatedTick = MinecraftServer.currentTick;
++                player.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
+                 if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
+                     continue;
+                 }
+@@ -231,7 +233,7 @@ public final class ActivationRange {
+                     }
+                     if (MinecraftServer.currentTick > entity.activatedTick) {
+                         if (entity.defaultActivationState || boxes[entity.activationType.ordinal()].intersects(entity.getBoundingBox())) {
+-                            entity.activatedTick = MinecraftServer.currentTick;
++                            entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
+                         }
+                     }
+                 }
+@@ -248,11 +250,11 @@ public final class ActivationRange {
+     private static void activateEntity(final Entity entity) {
+         if (MinecraftServer.currentTick > entity.activatedTick) {
+             if (entity.defaultActivationState) {
+-                entity.activatedTick = MinecraftServer.currentTick;
++                entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
+                 return;
+             }
+             if (entity.activationType.boundingBox.intersects(entity.getBoundingBox())) {
+-                entity.activatedTick = MinecraftServer.currentTick;
++                entity.activatedTick = MinecraftServer.currentTick + difflux.Modes.ACTIVATION_INTERVAL - 1; // Difflux - modes
+             }
+         }
+     }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index c361ba952a1902ceee73ce23e4ed5148d5b773a3..2b7d2ad012395d63d18ad7dc3db9253f057baee7 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -393,6 +393,7 @@ public abstract class Entity
+     // Paper start - EAR 2
+     public final boolean defaultActivationState;
+     public long activatedTick = Integer.MIN_VALUE;
++    public int diffluxAiInterval = 1; // Difflux - modes: AI tick interval of mobs far from players
+     public boolean isTemporarilyActive;
+     public long activatedImmunityTick = Integer.MIN_VALUE;
+ 
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index 92ce15b22517bda5033e6377c76abaa6a9d68d03..b79fcfe5ec3692184801ecdd808c7495c7c56c61 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -814,6 +814,23 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         }
+     }
+ 
++    // Difflux start - modes
++    private byte diffluxAiExempt = -1;
++
++    private boolean diffluxAiThrottled() {
++        if (this.diffluxAiExempt < 0) {
++            this.diffluxAiExempt = (byte) (difflux.Modes.DAB_EXEMPT.contains(EntityType.getKey(this.getType()).getPath()) ? 1 : 0);
++        }
++        if (this.diffluxAiExempt == 1) return false;
++        final int phase = this.tickCount + this.getId();
++        if (phase % 20 == 0) {
++            final net.minecraft.world.entity.player.Player nearest = this.level().getNearestPlayer(this, -1.0);
++            this.diffluxAiInterval = nearest == null ? difflux.Modes.DAB_MAX_INTERVAL : difflux.Modes.aiInterval(this.distanceToSqr(nearest));
++        }
++        return this.diffluxAiInterval > 1 && phase % this.diffluxAiInterval != 0;
++    }
++    // Difflux end
++
+     @Override
+     protected final void serverAiStep() {
+         this.noActionTime++;
+@@ -826,6 +843,15 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+             return;
+         }
+         // Paper end - Allow nerfed mobs to jump and float
++        // Difflux start - modes: mobs far from every player run their AI less often (movement keeps going)
++        if (difflux.Modes.DAB && this.diffluxAiThrottled()) {
++            this.navigation.tick();
++            this.moveControl.tick();
++            this.lookControl.tick();
++            this.jumpControl.tick();
++            return;
++        }
++        // Difflux end
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("sensing");
+         this.sensing.tick();
