@@ -1,0 +1,1138 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 02:57:28 +0100
+Subject: [PATCH] Conflux: island ticking of entities and block entities
+
+Ticking entities and block entities are grouped into islands (connected
+8-chunk cells) that tick in parallel. World-wide actions from island code
+(teleports, portals, commands, sync chunk loads, riding-player chunk moves,
+Locator Bar state) run with every other island stopped at a safepoint.
+Entity world-callbacks are deferred to the end of the phase. Level random,
+neighbour-update queue and hopper flags are per thread; path-type cache,
+scheduled ticks, block events, broadcast set, scoreboard and explosion cache
+are safe for concurrent islands.
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 99b5026d8dfa9668caf15e9ae27619d9d433b441..060e2821d04dcd11d729fd6454b2279c2220273a 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -259,14 +259,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                 try {
+                     if (created) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onCreated(entity);
++                            final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onCreated(entity))) confluxCb.onCreated(entity); // Conflux - world bookkeeping replays after the island phase
+                         }
+                     }
+ 
+                     if (oldVisibility == newVisibility) {
+                         if (moved && newVisibility.isAccessible()) {
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onSectionChange(entity);
++                                final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onSectionChange(entity))) confluxCb.onSectionChange(entity); // Conflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                         return;
+@@ -280,14 +280,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                                 this.accessibleEntities.add(entity);
+                             }
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTrackingStart(entity);
++                                final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onTrackingStart(entity))) confluxCb.onTrackingStart(entity); // Conflux - world bookkeeping replays after the island phase
+                             }
+                         }
+ 
+                         if (!oldVisibility.isTicking() && newVisibility.isTicking()) {
+                             EntityLookup.this.entityStartTicking(entity);
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTickingStart(entity);
++                                final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onTickingStart(entity))) confluxCb.onTickingStart(entity); // Conflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                     } else {
+@@ -295,7 +295,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                         if (oldVisibility.isTicking() && !newVisibility.isTicking()) {
+                             EntityLookup.this.entityEndTicking(entity);
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTickingEnd(entity);
++                                final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onTickingEnd(entity))) confluxCb.onTickingEnd(entity); // Conflux - world bookkeeping replays after the island phase
+                             }
+                         }
+ 
+@@ -305,20 +305,20 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                                 this.accessibleEntities.remove(entity);
+                             }
+                             if (EntityLookup.this.worldCallback != null) {
+-                                EntityLookup.this.worldCallback.onTrackingEnd(entity);
++                                final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onTrackingEnd(entity))) confluxCb.onTrackingEnd(entity); // Conflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                     }
+ 
+                     if (moved && newVisibility.isAccessible()) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onSectionChange(entity);
++                            final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onSectionChange(entity))) confluxCb.onSectionChange(entity); // Conflux - world bookkeeping replays after the island phase
+                         }
+                     }
+ 
+                     if (destroyed) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            EntityLookup.this.worldCallback.onDestroyed(entity);
++                            final LevelCallback<Entity> confluxCb = EntityLookup.this.worldCallback; if (!conflux.Islands.PARALLEL || !conflux.Islands.defer(() -> confluxCb.onDestroyed(entity))) confluxCb.onDestroyed(entity); // Conflux - world bookkeeping replays after the island phase
+                         }
+                     }
+                 } finally {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
+index 706f529a7d1064aad128b1ee8c82f6319daa8d01..35ead03bb1d2a794f9f1f0d729328fa7e6d6dbcc 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/server/ServerEntityLookup.java
+@@ -71,6 +71,7 @@ public final class ServerEntityLookup extends EntityLookup {
+                                                final int oldSectionX, final int oldSectionY, final int oldSectionZ,
+                                                final int newSectionX, final int newSectionY, final int newSectionZ) {
+         if (entity instanceof ServerPlayer player) {
++            if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> ((ChunkSystemServerLevel)this.serverWorld).moonrise$getNearbyPlayers().tickPlayer(player)); } else // Conflux - riding players move on island threads
+             ((ChunkSystemServerLevel)this.serverWorld).moonrise$getNearbyPlayers().tickPlayer(player);
+         }
+         if (entity instanceof ThrownEnderpearl enderpearl && (oldSectionX != newSectionX || oldSectionZ != newSectionZ)) {
+@@ -130,7 +131,7 @@ public final class ServerEntityLookup extends EntityLookup {
+         return PlatformHooks.get().screenEntity(this.serverWorld, entity, fromDisk, event);
+     }
+ 
+-    private void addEnderPearl(final long coordinate) {
++    private synchronized void addEnderPearl(final long coordinate) { // Conflux - islands throw pearls concurrently
+         if (!this.keepEnderPearlsTicking) {
+             return;
+         }
+@@ -143,7 +144,7 @@ public final class ServerEntityLookup extends EntityLookup {
+             .addTicketAtLevel(ENDER_PEARL_TICKER, coordinate, ChunkHolderManager.ENTITY_TICKING_TICKET_LEVEL, null);
+     }
+ 
+-    private void removeEnderPearl(final long coordinate) {
++    private synchronized void removeEnderPearl(final long coordinate) { // Conflux - islands throw pearls concurrently
+         if (!this.keepEnderPearlsTicking) {
+             return;
+         }
+diff --git a/io/papermc/paper/redstone/RedstoneWireTurbo.java b/io/papermc/paper/redstone/RedstoneWireTurbo.java
+index f7820568b78f630e4d234d3dfb36c2167149777a..f8f10de9002ef5f650cf507c8f55e1973e862467 100644
+--- a/io/papermc/paper/redstone/RedstoneWireTurbo.java
++++ b/io/papermc/paper/redstone/RedstoneWireTurbo.java
+@@ -827,14 +827,14 @@ public final class RedstoneWireTurbo {
+         j = getMaxCurrentStrength(upd, j);
+         int l = 0;
+ 
+-        wire.shouldSignal = false;
++        wire.confluxShouldSignal(false);
+         // Unfortunately, World.isBlockIndirectlyGettingPowered is complicated,
+         // and I'm not ready to try to replicate even more functionality from
+         // elsewhere in Minecraft into this accelerator.  So sadly, we must
+         // suffer the performance hit of this very expensive call.  If there
+         // is consistency to what this call returns, we may be able to cache it.
+         final int k = worldIn.getBestNeighborSignal(upd.self);
+-        wire.shouldSignal = true;
++        wire.confluxShouldSignal(true);
+ 
+         // The variable 'k' holds the maximum redstone power value of any adjacent blocks.
+         // If 'k' has the highest level of all neighbors, then the power level of this
+diff --git a/net/minecraft/server/ServerScoreboard.java b/net/minecraft/server/ServerScoreboard.java
+index 3c1d3c873e857a16ed33dcd77ab937017256776c..cb120f7aaa6d07e837b762b475f09cd33594c154 100644
+--- a/net/minecraft/server/ServerScoreboard.java
++++ b/net/minecraft/server/ServerScoreboard.java
+@@ -33,7 +33,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.server = server;
+     }
+ 
+-    public void load(final ScoreboardSaveData.Packed data) {
++    public synchronized void load(final ScoreboardSaveData.Packed data) {
+         data.objectives().forEach(x$0 -> this.loadObjective(x$0));
+         data.scores().forEach(x$0 -> this.loadPlayerScore(x$0));
+         data.displaySlots().forEach((slot, name) -> {
+@@ -72,7 +72,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) {
+         super.onPlayerRemoved(player);
+         if (!this.trackedObjectives.isEmpty()) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), null)); // CraftBukkit
+@@ -82,7 +82,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
+         super.onPlayerScoreRemoved(player, objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), objective.getName())); // CraftBukkit
+@@ -92,7 +92,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
+         Objective old = this.getDisplayObjective(slot);
+         super.setDisplayObjective(slot, objective);
+         if (old != objective && old != null) {
+@@ -115,7 +115,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
+         if (super.addPlayerToTeam(player, team)) {
+             this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.ADD)); // CraftBukkit
+             this.updatePlayerWaypoint(player);
+@@ -127,7 +127,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) {
+         boolean anyAdded = false;
+         for (String playerName : players) {
+             if (super.addPlayerToTeam(playerName, team)) {
+@@ -146,7 +146,7 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
+         super.removePlayerFromTeam(player, team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.REMOVE)); // CraftBukkit
+         this.updatePlayerWaypoint(player);
+@@ -154,7 +154,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) {
+         for (String playerName : players) {
+             super.removePlayerFromTeam(playerName, team);
+         }
+@@ -165,13 +165,13 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) {
+         super.onObjectiveAdded(objective);
+         this.setDirty();
+     }
+ 
+     @Override
+-    public void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) {
+         super.onObjectiveChanged(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_CHANGE)); // CraftBukkit
+@@ -181,7 +181,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) {
+         super.onObjectiveRemoved(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.stopTrackingObjective(objective);
+@@ -191,14 +191,14 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) {
+         super.onTeamAdded(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, true)); // CraftBukkit
+         this.setDirty();
+     }
+ 
+     @Override
+-    public void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) {
+         super.onTeamChanged(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, false)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -206,7 +206,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) {
+         super.onTeamRemoved(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createRemovePacket(team)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -217,14 +217,14 @@ public class ServerScoreboard extends Scoreboard {
+         this.dirty = true;
+     }
+ 
+-    public void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) {
++    public synchronized void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) {
+         if (this.dirty) {
+             this.dirty = false;
+             saveData.setData(this.store());
+         }
+     }
+ 
+-    public List<Packet<?>> getStartTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStartTrackingPackets(final Objective objective) {
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_ADD));
+ 
+@@ -245,7 +245,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public void startTrackingObjective(final Objective objective) {
++    public synchronized void startTrackingObjective(final Objective objective) {
+         List<Packet<?>> packets = this.getStartTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -258,7 +258,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.add(objective);
+     }
+ 
+-    public List<Packet<?>> getStopTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStopTrackingPackets(final Objective objective) {
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_REMOVE));
+ 
+@@ -271,7 +271,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public void stopTrackingObjective(final Objective objective) {
++    public synchronized void stopTrackingObjective(final Objective objective) {
+         List<Packet<?>> packets = this.getStopTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -284,7 +284,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.remove(objective);
+     }
+ 
+-    public int getObjectiveDisplaySlotCount(final Objective objective) {
++    public synchronized int getObjectiveDisplaySlotCount(final Objective objective) {
+         int count = 0;
+ 
+         for (DisplaySlot slot : DisplaySlot.values()) {
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 8601aa0b71eb3cf2d9de40c032a8d236352dd71c..933a73895d0d72e1290850ab26c5d0da27b92e5c 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -104,6 +104,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     private ChunkAccess syncLoad(final int chunkX, final int chunkZ, final ChunkStatus toStatus) {
++        if (conflux.Islands.mustStop()) { // Conflux - a sync load runs chunk-system tasks: do it with every other island stopped
++            return conflux.Islands.stopTheWorld(() -> this.syncLoad(chunkX, chunkZ, toStatus));
++        }
+         final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
+         final CompletableFuture<ChunkAccess> completable = new CompletableFuture<>();
+         chunkTaskScheduler.scheduleChunkLoad(
+@@ -677,6 +680,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         int zc = SectionPos.blockToSectionCoord(pos.getZ());
+         ChunkHolder chunk = this.getVisibleChunkIfPresent(ChunkPos.pack(xc, zc));
+         if (chunk != null && chunk.blockChanged(pos)) {
++            if (conflux.Islands.PARALLEL) { synchronized (this.chunkHoldersToBroadcast) { this.chunkHoldersToBroadcast.add(chunk); } } else // Conflux
+             this.chunkHoldersToBroadcast.add(chunk);
+         }
+     }
+@@ -726,6 +730,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     }
+ 
+     public void move(final ServerPlayer player) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.move(player)); return; } // Conflux - player chunk tracking is world-wide (riding players)
+         if (!player.isRemoved()) {
+             this.chunkMap.move(player);
+             if (player.isReceivingWaypoints()) {
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index c5acb265c6796edc63f27c722c1ed6f6e9c631fb..5490611820fcf771841918a72d5654c541689a18 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -354,6 +354,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public final void moonrise$midTickTasks() {
++        if (conflux.Islands.PARALLEL) return; // Conflux - chunk system tasks run on the tick thread between phases
+         ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
+     }
+ 
+@@ -890,6 +891,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             }
+ 
+             io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
++            if (!conflux.Islands.tickEntities(this, tickRateManager, this.paperConfig().unsupportedSettings.ticking.blockEntities)) { // Conflux - island ticking
+             this.entityTickList
+                 .forEach(
+                     entity -> {
+@@ -921,6 +923,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             this.tickBlockEntities();
+             profiler.pop();
+             } // Paper - option to disable ticking
++            } // Conflux - island ticking
+             this.spigotConfig.currentPrimedTnt = 0; // Spigot
+         }
+ 
+@@ -940,6 +943,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         this.chunkSource.randomState().garbageCollect();
+     }
+ 
++    // Conflux start - island ticking
++    public int confluxIslandRecheck;
++
++    public void confluxForEachTickingEntity(final java.util.function.Consumer<Entity> output) {
++        this.entityTickList.forEach(output);
++    }
++
++    /** Body of the entity loop in {@link #tick}, for one listed entity (island code; profiler sections omitted). */
++    public void confluxTickListedEntity(final Entity entity, final TickRateManager tickRateManager) {
++        if (!entity.isRemoved()) {
++            if (!tickRateManager.isEntityFrozen(entity)) {
++                entity.checkDespawn();
++                Entity vehicle = entity.getVehicle();
++                if (vehicle != null) {
++                    if (!vehicle.isRemoved() && vehicle.hasPassenger(entity)) {
++                        return;
++                    }
++                    entity.stopRiding();
++                }
++                this.guardEntityTick(this::tickNonPassenger, entity);
++            }
++        }
++    }
++    // Conflux end - island ticking
++
+     @Override
+     public boolean shouldTickBlocksAt(final long chunkPos) {
+         // Paper start - rewrite chunk system
+@@ -1871,8 +1899,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
+             List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
+ 
++            final conflux.Islands.Island confluxIsland = conflux.Islands.current(); // Conflux - only this island's mobs can path through pos
+             try { // Paper - catch CME see below why
+-            for (Mob navigatingMob : this.navigatingMobs) {
++            for (Mob navigatingMob : confluxIsland != null ? confluxIsland.mobs : this.navigatingMobs) {
+                 PathNavigation pathNavigation = navigatingMob.getNavigation();
+                 if (pathNavigation.shouldRecomputePath(pos)) {
+                     navigationsToUpdate.add(pathNavigation);
+@@ -1915,26 +1944,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     @Override
+     public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
+         if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
++        this.confluxNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, sourceBlock, null, orientation);
+     }
+ 
+     @Override
+     public void updateNeighborsAtExceptFromFacing(
+         final BlockPos pos, final Block blockObject, final Direction skipDirection, final @Nullable Orientation orientation
+     ) {
+-        this.neighborUpdater.updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
++        this.confluxNeighborUpdater().updateNeighborsAtExceptFromFacing(pos, blockObject, skipDirection, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation) {
+-        this.neighborUpdater.neighborChanged(pos, changedBlock, orientation);
++        this.confluxNeighborUpdater().neighborChanged(pos, changedBlock, orientation);
+     }
+ 
+     @Override
+     public void neighborChanged(
+         final BlockState state, final BlockPos pos, final Block changedBlock, final @Nullable Orientation orientation, final boolean movedByPiston
+     ) {
+-        this.neighborUpdater.neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
++        this.confluxNeighborUpdater().neighborChanged(state, pos, changedBlock, orientation, movedByPiston);
+     }
+ 
+     @Override
+@@ -2048,6 +2077,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
++        if (conflux.Islands.PARALLEL) { synchronized (this.blockEvents) { this.blockEvents.add(new BlockEventData(pos, block, b0, b1)); } return; } // Conflux
+         this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 1137be30f125cb79f05f3e5c104cdf8cca979ff1..b46b9c27a561bb1a6747595125d2a1037cb52718 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -1533,6 +1533,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+ 
+     @Override
+     public @Nullable ServerPlayer teleport(TeleportTransition transition) { // Paper - make non-final
++        if (conflux.Islands.mustStop()) { final TeleportTransition t = transition; return conflux.Islands.stopTheWorld(() -> this.teleport(t)); } // Conflux
+         if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
+         if (this.isRemoved()) {
+             return null;
+@@ -2332,6 +2333,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+         final boolean resetCamera
+         , final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause // CraftBukkit
+     ) {
++        if (conflux.Islands.mustStop()) return conflux.Islands.stopTheWorld(() -> this.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera, cause)); // Conflux
+         if (this.isSleeping()) {
+             this.stopSleepInBed(true, true);
+         }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 6705b7e66a646ee8a3627fbd67ca6bc7b0016056..92149de241ed4ce0c55412d44127f060f3dfb1e5 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -189,6 +189,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void trackWaypoint(final WaypointTransmitter waypoint) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.trackWaypoint(waypoint)); return; } // Conflux - Locator Bar state is world-wide
+         this.waypoints.add(waypoint);
+         this.confluenceUntrackedSources.remove(waypoint); // Confluence - F4
+ 
+@@ -200,6 +201,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.updateWaypoint(waypoint)); return; } // Conflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (CONFLUENCE_FAST) { if (this.waypoints.contains(waypoint)) this.cUpdateWaypoint(waypoint); return; } // Confluence - F1
+         if (this.waypoints.contains(waypoint)) {
+@@ -218,6 +220,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.untrackWaypoint(waypoint)); return; } // Conflux - Locator Bar state is world-wide
+         // Confluence start - F1
+         if (CONFLUENCE_FAST) {
+             final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.confluenceCols.get(waypoint);
+@@ -238,6 +241,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void addPlayer(final ServerPlayer player) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.addPlayer(player)); return; } // Conflux - Locator Bar state is world-wide
+         this.players.add(player);
+         this.confluenceOutsiderReceivers.remove(player); // Confluence - F4
+ 
+@@ -253,6 +257,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void updatePlayer(final ServerPlayer player) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.updatePlayer(player)); return; } // Conflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         if (CONFLUENCE_FAST) { this.cUpdatePlayer(player); return; } // Confluence - F1
+         Map<WaypointTransmitter, WaypointTransmitter.Connection> waypointConnections = this.connections.row(player);
+@@ -268,6 +273,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void removePlayer(final ServerPlayer player) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.removePlayer(player)); return; } // Conflux - Locator Bar state is world-wide
+         // Confluence start - F1
+         if (CONFLUENCE_FAST) {
+             final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.confluenceRows.get(player);
+@@ -292,6 +298,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void breakAllConnections() {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.breakAllConnections()); return; } // Conflux - Locator Bar state is world-wide
+         // Confluence start - F1
+         if (CONFLUENCE_FAST) {
+             for (java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row : this.confluenceRows.values()) {
+@@ -309,6 +316,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void remakeConnections(final WaypointTransmitter waypoint) {
++        if (conflux.Islands.mustStop()) { conflux.Islands.stopTheWorldRun(() -> this.remakeConnections(waypoint)); return; } // Conflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
+         for (ServerPlayer player : this.players) {
+             this.createConnection(player, waypoint);
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 7b169b2ae205860e5c97c158983059764ab60e9b..bd4fa7f3a09b26b12ba1df5b55009361ae6d94d8 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3682,10 +3682,20 @@ public abstract class Entity
+                     ProfilerFiller profiler = Profiler.get();
+                     profiler.push("portal");
+                     this.setPortalCooldown();
++                    if (conflux.Islands.mustStop()) { // Conflux - portal search loads chunks in another world
++                        conflux.Islands.stopTheWorldRun(() -> {
++                            if (this.portalProcess == null) return;
++                            TeleportTransition teleportTransition = this.portalProcess.getPortalDestination(level, this);
++                            if (teleportTransition != null) {
++                                this.teleportToPortalDestination(level, teleportTransition);
++                            }
++                        });
++                    } else {
+                     TeleportTransition teleportTransition = this.portalProcess.getPortalDestination(level, this);
+                     if (teleportTransition != null) {
+                         this.teleportToPortalDestination(level, teleportTransition);
+                     }
++                    } // Conflux
+ 
+                     profiler.pop();
+                 } else if (this.portalProcess.hasExpired()) {
+@@ -4202,6 +4212,7 @@ public abstract class Entity
+     }
+ 
+     public @Nullable Entity teleport(TeleportTransition transition) { // Paper - remove param final
++        if (conflux.Islands.mustStop()) { final TeleportTransition t = transition; return conflux.Islands.stopTheWorld(() -> this.teleport(t)); } // Conflux - may cross islands or worlds
+         // Paper start - Fix item duplication and teleport issues
+         if ((!this.isAlive() || !this.valid) && (transition.newLevel() != this.level)) {
+             LOGGER.warn("Illegal Entity Teleport {} to {}:{}", this, transition.newLevel(), transition.position(), new Throwable());
+diff --git a/net/minecraft/world/level/BaseCommandBlock.java b/net/minecraft/world/level/BaseCommandBlock.java
+index e73026529520c1bc641681ad0709906101b48a4f..2e69381bb3c84de58ff6cbf8e664476d0d47f8bb 100644
+--- a/net/minecraft/world/level/BaseCommandBlock.java
++++ b/net/minecraft/world/level/BaseCommandBlock.java
+@@ -91,6 +91,7 @@ public abstract class BaseCommandBlock {
+     }
+ 
+     public boolean performCommand(final ServerLevel level) {
++        if (conflux.Islands.mustStop()) return conflux.Islands.stopTheWorld(() -> this.performCommand(level)); // Conflux - commands act world-wide
+         if (level.getGameTime() == this.lastExecution) {
+             return false;
+         }
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index ab49bb83b51a3ac210f4c51ec48c11036912149e..5bde88c0e8acf0b5159c70e34d9096f70eb8ae7f 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -119,6 +119,13 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         .build();
+     public final List<TickingBlockEntity> blockEntityTickers = Lists.newArrayList();
+     protected final CollectingNeighborUpdater neighborUpdater;
++    // Conflux start - per-thread neighbour update queue (the queue holds chain state across one update cascade)
++    private final int confluxMaxChainedNeighborUpdates;
++
++    public final CollectingNeighborUpdater confluxNeighborUpdater() {
++        return Thread.currentThread() instanceof conflux.IslandThread t ? t.neighborUpdater(this, this.confluxMaxChainedNeighborUpdates) : this.neighborUpdater;
++    }
++    // Conflux end
+     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
+     private boolean tickingBlockEntities;
+     protected final Thread thread;
+@@ -130,7 +137,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public float rainLevel;
+     protected float oThunderLevel;
+     public float thunderLevel;
+-    protected final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random
++    protected final RandomSource random = new conflux.IslandRandom(new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed())); // Paper - replace random // Conflux - per-island random
+     @Deprecated
+     private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
+     private final Holder<DimensionType> dimensionTypeRegistration;
+@@ -171,7 +178,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     // Paper end - add paper world config
+ 
+     public static @Nullable BlockPos lastPhysicsProblem; // Spigot
+-    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
++    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.concurrent.ConcurrentHashMap<>(); // Paper - Optimize explosions // Conflux - islands explode concurrently
+     public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
+ 
+     public CraftWorld getWorld() {
+@@ -868,6 +875,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         this.biomeManager = new BiomeManager(this, biomeZoomSeed);
+         this.isDebug = isDebug;
+         this.neighborUpdater = new CollectingNeighborUpdater(this, maxChainedNeighborUpdates);
++        this.confluxMaxChainedNeighborUpdates = maxChainedNeighborUpdates; // Conflux
+         this.registryAccess = registryAccess;
+         this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
+         this.damageSources = new DamageSources(registryAccess);
+@@ -1272,7 +1280,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         final @Block.UpdateFlags int updateFlags,
+         final int updateLimit
+     ) {
+-        this.neighborUpdater.shapeUpdate(direction, neighborState, pos, neighborPos, updateFlags, updateLimit);
++        this.confluxNeighborUpdater().shapeUpdate(direction, neighborState, pos, neighborPos, updateFlags, updateLimit);
+     }
+ 
+     @Override
+@@ -1482,9 +1490,41 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     public void addBlockEntityTicker(final TickingBlockEntity ticker) {
+         if (!this.paperConfig().unsupportedSettings.ticking.blockEntities) return; // Paper - option to disable ticking
++        if (conflux.Islands.PARALLEL) { synchronized (this.pendingBlockEntityTickers) { this.pendingBlockEntityTickers.add(ticker); } return; } // Conflux - added during an island phase: ticks from next tick
+         (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
+     }
+ 
++    // Conflux start - island ticking of block entities
++    /** Merges pending tickers (as {@link #tickBlockEntities} does first) and returns the ticker list. */
++    public final List<TickingBlockEntity> confluxBlockEntityTickers() {
++        if (!this.pendingBlockEntityTickers.isEmpty()) {
++            this.blockEntityTickers.addAll(this.pendingBlockEntityTickers);
++            this.pendingBlockEntityTickers.clear();
++        }
++        return this.blockEntityTickers;
++    }
++
++    public final void confluxBeginParallelBlockEntities() {
++        this.tickingBlockEntities = true;
++    }
++
++    public final void confluxEndParallelBlockEntities(final java.util.Collection<TickingBlockEntity> removed) {
++        if (!removed.isEmpty()) {
++            this.blockEntityTickers.removeAll(removed);
++        }
++        this.tickingBlockEntities = false;
++    }
++
++    /** Loop body of {@link #tickBlockEntities} for one ticker. */
++    public final void confluxTickBlockEntity(final TickingBlockEntity ticker, final boolean tickBlockEntities, final List<TickingBlockEntity> removed) {
++        if (ticker.isRemoved()) {
++            removed.add(ticker);
++        } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
++            ticker.tick();
++        }
++    }
++    // Conflux end
++
+     public void tickBlockEntities() {
+         this.tickingBlockEntities = true;
+         if (!this.pendingBlockEntityTickers.isEmpty()) {
+@@ -2148,6 +2188,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     @Override
+     public long nextSubTickCount() {
++        if (conflux.Islands.PARALLEL) { synchronized (this) { return this.subTickCount++; } } // Conflux - per-island order stays monotonic
+         return this.subTickCount++;
+     }
+ 
+diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
+index ede64a0afbcdc41e60c3f2f5917c89f09b888433..777502acf5e49694b6549893a256e34f20abecd0 100644
+--- a/net/minecraft/world/level/block/RedstoneWireBlock.java
++++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
+@@ -64,6 +64,15 @@ public class RedstoneWireBlock extends Block {
+     private final BlockState crossState;
+     private final RedstoneWireEvaluator evaluator = new DefaultRedstoneWireEvaluator(this);
+     public boolean shouldSignal = true;
++    // Conflux start - the flag is per thread on island threads (one wire block instance serves every island)
++    public final boolean confluxShouldSignal() {
++        return Thread.currentThread() instanceof conflux.IslandThread t ? !t.wireNoSignal : this.shouldSignal;
++    }
++
++    public final void confluxShouldSignal(final boolean value) {
++        if (Thread.currentThread() instanceof conflux.IslandThread t) t.wireNoSignal = !value; else this.shouldSignal = value;
++    }
++    // Conflux end
+ 
+     public RedstoneWireBlock(final BlockBehaviour.Properties properties) {
+         super(properties);
+@@ -327,9 +336,9 @@ public class RedstoneWireBlock extends Block {
+     }
+ 
+     public int getBlockSignal(final Level level, final BlockPos pos) {
+-        this.shouldSignal = false;
++        this.confluxShouldSignal(false);
+         int blockSignal = level.getBestNeighborSignal(pos);
+-        this.shouldSignal = true;
++        this.confluxShouldSignal(true);
+         return blockSignal;
+     }
+ 
+@@ -423,12 +432,12 @@ public class RedstoneWireBlock extends Block {
+ 
+     @Override
+     protected int getDirectSignal(final BlockState state, final BlockGetter level, final BlockPos pos, final Direction direction) {
+-        return !this.shouldSignal ? Redstone.SIGNAL_MIN : state.getSignal(level, pos, direction);
++        return !this.confluxShouldSignal() ? Redstone.SIGNAL_MIN : state.getSignal(level, pos, direction);
+     }
+ 
+     @Override
+     protected int getSignal(final BlockState state, final BlockGetter level, final BlockPos pos, final Direction direction) {
+-        if (this.shouldSignal && direction != Direction.DOWN) {
++        if (this.confluxShouldSignal() && direction != Direction.DOWN) {
+             int power = this.ownSignal(state, level, pos);
+             if (power == 0) {
+                 return Redstone.SIGNAL_MIN;
+@@ -463,7 +472,7 @@ public class RedstoneWireBlock extends Block {
+ 
+     @Override
+     protected boolean isSignalSource(final BlockState state) {
+-        return this.shouldSignal;
++        return this.confluxShouldSignal();
+     }
+ 
+     public static int getColorForPower(final int power) {
+diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
+index 37f5c96a0b00f56b06b04d4fa8f5562ee6055865..ce8d2e7b786080a6b7636ee1bb9f7589bd32dfe4 100644
+--- a/net/minecraft/world/level/block/entity/BlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BlockEntity.java
+@@ -40,6 +40,15 @@ import org.slf4j.Logger;
+ 
+ public abstract class BlockEntity implements DebugValueSource, TypedInstance<BlockEntityType<?>> {
+     static boolean ignoreBlockEntityUpdates; // Paper - Perf: Optimize Hoppers
++    // Conflux start - the flag is per thread on island threads
++    static boolean ignoreBlockEntityUpdates() {
++        return Thread.currentThread() instanceof conflux.IslandThread t ? t.ignoreBlockEntityUpdates : ignoreBlockEntityUpdates;
++    }
++
++    static void ignoreBlockEntityUpdates(final boolean value) {
++        if (Thread.currentThread() instanceof conflux.IslandThread t) t.ignoreBlockEntityUpdates = value; else ignoreBlockEntityUpdates = value;
++    }
++    // Conflux end
+     // CraftBukkit start - data containers
+     private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
+     public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer;
+@@ -211,7 +220,7 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+ 
+     public void setChanged() {
+         if (this.level != null && this.real) { // Paper - don't broadcast for fake block entities
+-            if (ignoreBlockEntityUpdates) return; // Paper - Perf: Optimize Hoppers
++            if (ignoreBlockEntityUpdates()) return; // Paper - Perf: Optimize Hoppers // Conflux
+             setChanged(this.level, this.worldPosition, this.blockState);
+         }
+     }
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index 803e36f33c706d8484739cb21af25b9289dc8808..26364ebb1c90da106c4d6d33fea9c510a7719847 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -221,9 +221,18 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+     public static boolean skipHopperEvents;
+     private static boolean skipPullModeEventFire;
+     private static boolean skipPushModeEventFire;
++    // Conflux start - per thread on island threads
++    private static boolean skipPushModeEventFire() {
++        return Thread.currentThread() instanceof conflux.IslandThread t ? t.skipPushModeEventFire : skipPushModeEventFire;
++    }
++
++    private static void skipPushModeEventFire(final boolean value) {
++        if (Thread.currentThread() instanceof conflux.IslandThread t) t.skipPushModeEventFire = value; else skipPushModeEventFire = value;
++    }
++    // Conflux end
+ 
+     private static boolean hopperPush(final Level level, final Container destination, final Direction direction, final HopperBlockEntity hopper) {
+-        skipPushModeEventFire = skipHopperEvents;
++        skipPushModeEventFire(skipHopperEvents);
+         final long disallowedSlots = callPrepareTransferEvent(level, hopper, destination, true); // Paper - Add PrepareHopperTransferEvent
+         boolean foundItem = false;
+         for (int i = 0; i < hopper.getContainerSize(); ++i) {
+@@ -240,7 +249,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+ 
+                 // We only need to fire the event once to give protection plugins a chance to cancel this event
+                 // Because nothing uses getItem, every event call should end up the same result.
+-                if (!skipPushModeEventFire) {
++                if (!skipPushModeEventFire()) {
+                     movedItem = callPushMoveEvent(destination, movedItem, hopper);
+                     if (movedItem == null) { // cancelled
+                         origItemStack.setCount(originalItemCount);
+@@ -295,9 +304,9 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+                 origItemStack.setCount(originalItemCount - movedItemCount + remainingItemCount);
+             }
+ 
+-            ignoreBlockEntityUpdates = true;
++            ignoreBlockEntityUpdates(true);
+             container.setItem(i, origItemStack);
+-            ignoreBlockEntityUpdates = false;
++            ignoreBlockEntityUpdates(false);
+             container.setChanged();
+             return true;
+         }
+@@ -327,7 +336,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         );
+         final boolean result = event.callEvent();
+         if (!event.calledGetItem && !event.calledSetItem) {
+-            skipPushModeEventFire = true;
++            skipPushModeEventFire(true);
+         }
+         if (!result) {
+             applyCooldown(hopper);
+@@ -611,9 +620,9 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+                     itemStack = itemStack.split(container.getMaxStackSize());
+                 }
+                 // Spigot end
+-                ignoreBlockEntityUpdates = true; // Paper - Perf: Optimize Hoppers
++                ignoreBlockEntityUpdates(true); // Paper - Perf: Optimize Hoppers
+                 container.setItem(slot, itemStack);
+-                ignoreBlockEntityUpdates = false; // Paper - Perf: Optimize Hoppers
++                ignoreBlockEntityUpdates(false); // Paper - Perf: Optimize Hoppers
+                 itemStack = leftover; // Paper - Make hoppers respect inventory max stack size
+                 success = true;
+             } else if (canMergeItems(current, itemStack)) {
+diff --git a/net/minecraft/world/level/pathfinder/PathTypeCache.java b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+index 1a50ec0d56bb4b9c3b0958a0281028c8eff1000c..36725cbe2014ff0a3fba265a14140939a5638bad 100644
+--- a/net/minecraft/world/level/pathfinder/PathTypeCache.java
++++ b/net/minecraft/world/level/pathfinder/PathTypeCache.java
+@@ -6,36 +6,35 @@ import net.minecraft.world.level.BlockGetter;
+ import org.jspecify.annotations.Nullable;
+ 
+ public class PathTypeCache {
++    // Conflux start - one immutable entry per slot, so concurrent island threads never see a key with another key's type
++    private record Entry(long key, PathType type) {
++    }
++
+     private static final int SIZE = 4096;
+     private static final int MASK = 4095;
+-    private final long[] positions = new long[4096];
+-    private final PathType[] pathTypes = new PathType[4096];
++    private final Entry[] entries = new Entry[4096];
+ 
+     public PathType getOrCompute(final BlockGetter level, final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        PathType cachedPathType = this.get(index, key);
+-        return cachedPathType != null ? cachedPathType : this.compute(level, pos, index, key);
+-    }
+-
+-    private @Nullable PathType get(final int index, final long key) {
+-        return this.positions[index] == key ? this.pathTypes[index] : null;
+-    }
+-
+-    private PathType compute(final BlockGetter level, final BlockPos pos, final int index, final long key) {
++        final Entry e = this.entries[index];
++        if (e != null && e.key == key) {
++            return e.type;
++        }
+         PathType pathType = WalkNodeEvaluator.getPathTypeFromState(level, pos);
+-        this.positions[index] = key;
+-        this.pathTypes[index] = pathType;
++        this.entries[index] = new Entry(key, pathType);
+         return pathType;
+     }
+ 
+     public void invalidate(final BlockPos pos) {
+         long key = pos.asLong();
+         int index = index(key);
+-        if (this.positions[index] == key) {
+-            this.pathTypes[index] = null;
++        final Entry e = this.entries[index];
++        if (e != null && e.key == key) {
++            this.entries[index] = null;
+         }
+     }
++    // Conflux end
+ 
+     private static int index(final long pos) {
+         return (int)HashCommon.mix(pos) & 4095;
+diff --git a/net/minecraft/world/scores/Scoreboard.java b/net/minecraft/world/scores/Scoreboard.java
+index ccff13ea50431fbde5b1e0238a8534fab06aa786..c382352a90cf0edacf99296c57e42e1dad28956f 100644
+--- a/net/minecraft/world/scores/Scoreboard.java
++++ b/net/minecraft/world/scores/Scoreboard.java
+@@ -37,11 +37,11 @@ public class Scoreboard {
+     private final Object2ObjectMap<String, PlayerTeam> teamsByName = new Object2ObjectOpenHashMap<>();
+     private final Object2ObjectMap<String, PlayerTeam> teamsByPlayer = new Object2ObjectOpenHashMap<>();
+ 
+-    public @Nullable Objective getObjective(final @Nullable String name) {
++    public synchronized @Nullable Objective getObjective(final @Nullable String name) {
+         return this.objectivesByName.get(name);
+     }
+ 
+-    public Objective addObjective(
++    public synchronized Objective addObjective(
+         final String name,
+         final ObjectiveCriteria criteria,
+         final Component displayName,
+@@ -60,7 +60,7 @@ public class Scoreboard {
+         return objective;
+     }
+ 
+-    public final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
++    public synchronized final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
+         this.objectivesByCriteria.getOrDefault(criteria, Collections.emptyList()).forEach(o -> operation.accept(this.getOrCreatePlayerScore(name, o, true)));
+     }
+ 
+@@ -68,11 +68,11 @@ public class Scoreboard {
+         return this.playerScores.computeIfAbsent(name, k -> new PlayerScores());
+     }
+ 
+-    public ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) {
+         return this.getOrCreatePlayerScore(holder, objective, false);
+     }
+ 
+-    public ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
+         final boolean canModify = forceWritable || !objective.getCriteria().isReadOnly();
+         PlayerScores playerScore = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
+         final MutableBoolean requiresSync = new MutableBoolean();
+@@ -158,12 +158,12 @@ public class Scoreboard {
+         };
+     }
+ 
+-    public @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) {
++    public synchronized @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) {
+         PlayerScores playerScore = this.playerScores.get(name.getScoreboardName());
+         return playerScore != null ? playerScore.get(objective) : null;
+     }
+ 
+-    public Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) {
++    public synchronized Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) {
+         List<PlayerScoreEntry> result = new ArrayList<>();
+         this.playerScores.forEach((player, scores) -> {
+             Score score = scores.get(objective);
+@@ -174,26 +174,26 @@ public class Scoreboard {
+         return result;
+     }
+ 
+-    public Collection<Objective> getObjectives() {
++    public synchronized Collection<Objective> getObjectives() {
+         return this.objectivesByName.values();
+     }
+ 
+-    public Collection<String> getObjectiveNames() {
++    public synchronized Collection<String> getObjectiveNames() {
+         return this.objectivesByName.keySet();
+     }
+ 
+-    public Collection<ScoreHolder> getTrackedPlayers() {
++    public synchronized Collection<ScoreHolder> getTrackedPlayers() {
+         return this.playerScores.keySet().stream().map(ScoreHolder::forNameOnly).toList();
+     }
+ 
+-    public void resetAllPlayerScores(final ScoreHolder player) {
++    public synchronized void resetAllPlayerScores(final ScoreHolder player) {
+         PlayerScores removed = this.playerScores.remove(player.getScoreboardName());
+         if (removed != null) {
+             this.onPlayerRemoved(player);
+         }
+     }
+ 
+-    public void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
++    public synchronized void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         if (scores != null) {
+             boolean hasRemoved = scores.remove(objective);
+@@ -208,12 +208,12 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) {
++    public synchronized Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) {
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         return scores != null ? scores.listScores() : Object2IntMaps.emptyMap();
+     }
+ 
+-    public void removeObjective(final Objective objective) {
++    public synchronized void removeObjective(final Objective objective) {
+         this.objectivesByName.remove(objective.getName());
+ 
+         for (DisplaySlot value : DisplaySlot.values()) {
+@@ -234,19 +234,19 @@ public class Scoreboard {
+         this.onObjectiveRemoved(objective);
+     }
+ 
+-    public void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
+         this.displayObjectives.put(slot, objective);
+     }
+ 
+-    public @Nullable Objective getDisplayObjective(final DisplaySlot slot) {
++    public synchronized @Nullable Objective getDisplayObjective(final DisplaySlot slot) {
+         return this.displayObjectives.get(slot);
+     }
+ 
+-    public @Nullable PlayerTeam getPlayerTeam(final String name) {
++    public synchronized @Nullable PlayerTeam getPlayerTeam(final String name) {
+         return this.teamsByName.get(name);
+     }
+ 
+-    public PlayerTeam addPlayerTeam(final String name) {
++    public synchronized PlayerTeam addPlayerTeam(final String name) {
+         PlayerTeam team = this.getPlayerTeam(name);
+         if (team != null) {
+             LOGGER.warn("Requested creation of existing team '{}'", name);
+@@ -259,7 +259,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public void removePlayerTeam(final PlayerTeam team) {
++    public synchronized void removePlayerTeam(final PlayerTeam team) {
+         this.teamsByName.remove(team.getName());
+ 
+         for (String player : team.getPlayers()) {
+@@ -270,7 +270,7 @@ public class Scoreboard {
+         team.getPlayers().clear(); // Paper - Clear scoreboard team entries on unregister
+     }
+ 
+-    public boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
+         if (this.getPlayersTeam(player) != null) {
+             this.removePlayerFromTeam(player);
+         }
+@@ -279,7 +279,7 @@ public class Scoreboard {
+         return team.getPlayers().add(player);
+     }
+ 
+-    public boolean removePlayerFromTeam(final String player) {
++    public synchronized boolean removePlayerFromTeam(final String player) {
+         PlayerTeam team = this.getPlayersTeam(player);
+         if (team != null) {
+             this.removePlayerFromTeam(player, team);
+@@ -289,7 +289,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
+         if (this.getPlayersTeam(player) != team) {
+             throw new IllegalStateException("Player is either on another team or not on any team. Cannot remove from team '" + team.getName() + "'.");
+         }
+@@ -298,25 +298,25 @@ public class Scoreboard {
+         team.getPlayers().remove(player);
+     }
+ 
+-    public Collection<String> getTeamNames() {
++    public synchronized Collection<String> getTeamNames() {
+         return this.teamsByName.keySet();
+     }
+ 
+-    public Collection<PlayerTeam> getPlayerTeams() {
++    public synchronized Collection<PlayerTeam> getPlayerTeams() {
+         return this.teamsByName.values();
+     }
+ 
+-    public @Nullable PlayerTeam getPlayersTeam(final String name) {
++    public synchronized @Nullable PlayerTeam getPlayersTeam(final String name) {
+         return this.teamsByPlayer.get(name);
+     }
+ 
+-    public void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) {
+     }
+ 
+-    public void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) {
+     }
+ 
+-    public void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) {
+     }
+ 
+     protected void onScoreChanged(final ScoreHolder owner, final Objective objective, final Score score) {
+@@ -325,22 +325,22 @@ public class Scoreboard {
+     protected void onScoreLockChanged(final ScoreHolder owner, final Objective objective) {
+     }
+ 
+-    public void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) {
+     }
+ 
+-    public void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
+     }
+ 
+-    public void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) {
+     }
+ 
+-    public void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) {
+     }
+ 
+-    public void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) {
+     }
+ 
+-    public void entityRemoved(final Entity entity) {
++    public synchronized void entityRemoved(final Entity entity) {
+         if (!(entity instanceof Player) && !entity.isAlive()) {
+             this.resetAllPlayerScores(entity);
+             this.removePlayerFromTeam(entity.getScoreboardName());
+diff --git a/net/minecraft/world/ticks/LevelTicks.java b/net/minecraft/world/ticks/LevelTicks.java
+index 7bf9e93692debcef511bfa316aeef32ae8a7d3b7..dabd1c8d9ad2f9df94f8eb33abc22efb976584df 100644
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -69,6 +69,11 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+ 
+     @Override
+     public void schedule(final ScheduledTick<T> tick) {
++        if (conflux.Islands.PARALLEL) { synchronized (this) { this.confluxSchedule(tick); } return; } // Conflux - shared next-tick map
++        this.confluxSchedule(tick);
++    }
++
++    private void confluxSchedule(final ScheduledTick<T> tick) {
+         long chunkKey = ChunkPos.pack(tick.pos());
+         LevelChunkTicks<T> tickContainer = this.allContainers.get(chunkKey);
+         if (tickContainer == null) {

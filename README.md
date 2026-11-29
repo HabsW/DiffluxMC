@@ -1,0 +1,125 @@
+# Conflux
+
+A multicore Paper fork for Minecraft 26.3. Areas of the world that are far apart tick on different CPU cores
+at the same time, so the server uses more of your CPU instead of one core. Paper's plugin API and main thread
+stay, so normal plugins keep working, and farms and redstone were tested against Paper.
+
+- Minecraft: Java Edition 26.3
+- Based on: Paper 26.3 build 263 + [Confluence](https://github.com/HabsW/ConfluenceMC)
+- Java: 25
+- Plugins: Bukkit, Spigot and Paper plugins (it's server software, no mod loader needed)
+- Best on CPUs with 4 or more cores
+
+## Download
+
+**[Download conflux-26.3-0.1.0.jar](https://github.com/HabsW/ConfluxMC/releases/download/v0.1.0/conflux-26.3-0.1.0.jar)**
+
+Older and newer versions are on the [releases page](https://github.com/HabsW/ConfluxMC/releases).
+
+This is an early version. Back up your worlds and try it on a test copy first.
+
+## Install
+
+1. Stop your server and back up your worlds.
+2. Replace your Paper jar with the Conflux jar.
+3. Start it the same way as Paper:
+
+```
+java -Xms8G -Xmx8G -jar conflux-26.3-0.1.0.jar --nogui
+```
+
+Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
+
+## How it works
+
+Every tick, everything that ticks (redstone, water, crops, spawning, mobs, hoppers and other block entities)
+is grouped into islands: areas at least 128 blocks apart. Islands from all worlds tick at the same time, one
+core each, and inside an island everything runs in vanilla order. A big crowd in one place gets split further
+into a checkerboard of smaller areas.
+
+Anything that reaches further (teleports, portals, command blocks, chunk loads, beacons, plugin listeners)
+pauses the other islands for a moment and runs alone, like on Paper. More in [docs/CONFLUX.md](docs/CONFLUX.md).
+
+## Performance
+
+Paper vs Conflux on the same PC (Ryzen 9 9950X3D, 8 cores for the server), bots as players, 3 paired runs:
+
+| | Paper | Conflux |
+|---|---|---|
+| 100 players around one town, mean tick | 51.9 ms | 16.0 ms (-69%) |
+| 30 players on far-apart bases, mean tick | 34.1 ms | 8.5 ms (-75%) |
+
+Paper's tick stays the same from 1 to 8 cores, Conflux's goes from 34.6 ms to 8.6 ms. On an emulated weak
+8-core CPU, Paper ran the 30-player world at 6 TPS and Conflux at 20 TPS. More in
+[docs/CONFLUX-BENCHMARKS.md](docs/CONFLUX-BENCHMARKS.md).
+
+## Plugins
+
+Plugins work without changes. Their event listeners run while the other islands are paused, so they see the
+world like on Paper. A plugin that listens to very frequent events (block physics, entity moves, hopper moves)
+makes Conflux slower while it's installed, but still correct.
+
+Plugin authors can get full speed by adding `conflux-island-safe: true` to `plugin.yml`. Plugins with
+`folia-supported: true` already count. See [docs/CONFLUX-PLUGINS.md](docs/CONFLUX-PLUGINS.md).
+
+## Differences from Paper
+
+- Things happening at far-apart places in the same tick can happen in a different order.
+- Mobs spawned during a tick start ticking the next tick.
+- Mob caps are counted once at the start of the tick, so spawns in several islands at once can go a few over
+  the cap for one tick.
+- Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
+  thread.
+
+## Conflux or Confluence?
+
+**Conflux** (this one)
+- Uses many cores: 69-75% shorter ticks than Paper in the tests above
+- Farms tested against Paper: redstone, hoppers, pistons and water identical in exact tests, mob farms and
+  iron farms within run-to-run noise
+- Plugins keep working, island-safe plugins run in parallel
+- Newer and less tested, not exactly Paper
+
+**[Confluence](https://github.com/HabsW/ConfluenceMC)**
+- Behaves exactly like Paper, checked at run time
+- About 20-25% shorter ticks on busy servers
+- The safe choice if you need exact Paper behaviour
+
+## Settings
+
+JVM flags, all optional:
+
+| Flag | Default | |
+|---|---|---|
+| `-Dconflux.islands=false` | on | turn islands off (plain Confluence) |
+| `-Dconflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
+| `-Dconflux.islandSafePlugins=A,B` | | treat these plugins as island-safe |
+| `-Dconflux.islandUnsafePlugins=C` | | treat these plugins as not island-safe |
+
+All flags are in [docs/CONFLUX.md](docs/CONFLUX.md).
+
+## Building
+
+Needs JDK 25 and git.
+
+```
+./build.sh
+```
+
+The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
+## What to test next
+
+- Real players and long uptimes (days, not hours)
+- More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
+- Big plugin setups, and how much listener-heavy plugins slow it down
+- Player handling on several cores (about 14% of the tick is still single-threaded)
+- 16+ core CPUs and real low-end hardware instead of the emulated weak CPU
+
+## License
+
+GPLv3, same as Paper. See [LICENSE](LICENSE). Not affiliated with PaperMC, so please report problems here
+and not to the Paper team.
+
+Parts of the code were written with help from AI tools.

@@ -1,0 +1,164 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 06:01:38 +0100
+Subject: [PATCH] Conflux: tracker sendChanges in parallel on helper threads;
+ per-player entity activation in parallel
+
+
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index 829f7685904fd741e00403647ae76d32275c34a3..3bb370e5cd0be5e81047828018959b3f1887db57 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -170,6 +170,76 @@ public final class ActivationRange {
+         }
+     }
+ 
++    // Conflux start - per-player activation in parallel (helper threads); the boxes are per task, not static
++    public static void confluxActivateEntities(final Level world) {
++        final java.util.List<? extends Player> players = world.players();
++        if (!conflux.Islands.ENABLED || players.size() < 4) {
++            activateEntities(world);
++            return;
++        }
++        final int miscActivationRange = world.spigotConfig.miscActivationRange;
++        final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
++        final int animalActivationRange = world.spigotConfig.animalActivationRange;
++        final int monsterActivationRange = world.spigotConfig.monsterActivationRange;
++        final int waterActivationRange = world.spigotConfig.waterActivationRange;
++        final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
++        final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
++        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.spigotConfig.wakeUpInactiveAnimals);
++        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.spigotConfig.wakeUpInactiveVillagers);
++        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.spigotConfig.wakeUpInactiveMonsters);
++        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.spigotConfig.wakeUpInactiveFlying);
++        int maxRange = Math.max(monsterActivationRange, animalActivationRange);
++        maxRange = Math.max(maxRange, raiderActivationRange);
++        maxRange = Math.max(maxRange, miscActivationRange);
++        maxRange = Math.max(maxRange, flyingActivationRange);
++        maxRange = Math.max(maxRange, waterActivationRange);
++        maxRange = Math.max(maxRange, villagerActivationRange);
++        maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
++        final int range = maxRange;
++        final int worldHeight = world.getHeight();
++        final boolean tickMarkers = world.paperConfig().entities.markers.tick;
++        final ActivationType[] types = ActivationType.values();
++        final int[] ranges = new int[types.length];
++        for (final ActivationType t : types) {
++            ranges[t.ordinal()] = switch (t) {
++                case MISC -> miscActivationRange;
++                case RAIDER -> raiderActivationRange;
++                case ANIMAL -> animalActivationRange;
++                case MONSTER -> monsterActivationRange;
++                case WATER -> waterActivationRange;
++                case FLYING_MONSTER -> flyingActivationRange;
++                case VILLAGER -> villagerActivationRange;
++                default -> miscActivationRange;
++            };
++        }
++        conflux.Islands.helperFor(players.size(), 2, (from, to) -> {
++            final AABB[] boxes = new AABB[types.length];
++            for (int i = from; i < to; ++i) {
++                final Player player = players.get(i);
++                player.activatedTick = MinecraftServer.currentTick;
++                if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
++                    continue;
++                }
++                final AABB pb = player.getBoundingBox();
++                for (int t = 0; t < types.length; ++t) {
++                    boxes[t] = pb.inflate(ranges[t], worldHeight, ranges[t]);
++                }
++                final List<Entity> entities = world.getEntities((Entity) null, pb.inflate(range, worldHeight, range), e -> true);
++                for (final Entity entity : entities) {
++                    if (!tickMarkers && entity instanceof Marker) {
++                        continue;
++                    }
++                    if (MinecraftServer.currentTick > entity.activatedTick) {
++                        if (entity.defaultActivationState || boxes[entity.activationType.ordinal()].intersects(entity.getBoundingBox())) {
++                            entity.activatedTick = MinecraftServer.currentTick;
++                        }
++                    }
++                }
++            }
++        });
++    }
++    // Conflux end
++
+     /**
+      * Tries to activate an entity.
+      *
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index b7b7cea2c0c35c64d5036bc2eed78f1b47041b6d..f0444c3e214785c103c5b456b9b0bb72ac4e2c33 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1156,6 +1156,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+     private byte[] confluenceTrackerFlags = new byte[0];
+ 
+     /** Returns true when the tick was done here (decisions on workers, mutations serially in vanilla order). */
++    private final java.util.ArrayList<ServerEntity> confluxToSend = new java.util.ArrayList<>(); // Conflux
++
+     private boolean confluenceParallelTrackerTick() {
+         if (!CONFLUENCE_PARALLEL_TRACKER
+             || io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length != 0
+@@ -1212,6 +1214,9 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         } catch (final Throwable t) {
+             return false; // nothing was mutated: run the vanilla loop
+         }
++        // Conflux start - pairing changes stay serial in Paper's order; sendChanges of distinct entities runs in parallel
++        final java.util.ArrayList<ServerEntity> toSend = this.confluxToSend;
++        toSend.clear();
+         for (int i = 0; i < len; ++i) {
+             final Entity entity = raw[i];
+             final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+@@ -1221,9 +1226,19 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             tracker.confluenceTick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers, flags, offsets[i], offsets[i + 1] - offsets[i]);
+             if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                 || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
++                if (conflux.Islands.ENABLED) toSend.add(tracker.serverEntity); else
+                 tracker.serverEntity.sendChanges();
+             }
+         }
++        if (!toSend.isEmpty()) {
++            conflux.Islands.helperFor(toSend.size(), 128, (from, to) -> {
++                for (int k = from; k < to; ++k) {
++                    toSend.get(k).sendChanges();
++                }
++            });
++            toSend.clear();
++        }
++        // Conflux end
+         return true;
+     }
+     // Confluence end - F6
+diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
+index e46f95b19da1c14f240ec6697f22b5e220e0a835..419a3f304592ad8ed1b6bd37e9af15642aa0a6f4 100644
+--- a/net/minecraft/server/level/ServerEntity.java
++++ b/net/minecraft/server/level/ServerEntity.java
+@@ -133,6 +133,7 @@ public class ServerEntity {
+                 MapId id = frame.cachedMapId; // Paper - Perf: Cache map ids on item frames
+                 MapItemSavedData data = MapItem.getSavedData(id, this.level);
+                 if (data != null) {
++                    synchronized (data) { // Conflux - item frames showing one map send changes in parallel
+                     for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
+                         final ServerPlayer player = connection.getPlayer(); // Paper
+                         data.tickCarriedBy(player, itemStack, frame);
+@@ -141,6 +142,7 @@ public class ServerEntity {
+                             player.connection.send(packet);
+                         }
+                     }
++                    }
+                 }
+             }
+ 
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 3e09b005650d608c572ff6f3cc6bc3cc013867a7..027d0b5e222455bcee9d7a887e389b61c2a987ff 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -997,7 +997,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             if (this.dragonFight != null && runs) {
+                 this.dragonFight.tick();
+             }
+-            io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
++            io.papermc.paper.entity.activation.ActivationRange.confluxActivateEntities(this); // Paper - EAR // Conflux - per player in parallel
+         }
+         this.confluxPlan = plan;
+         this.confluxTickPending = tickPending;

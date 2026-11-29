@@ -1,0 +1,165 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:21:53 +0100
+Subject: [PATCH] Conflux: no mid-tick chunk tasks during island phases; locked
+ per-chunk entity class/type maps; saved data storage locked
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+index 5b7ed8e5067683143c99473a126e17baa531903c..fa8b9db92124733cdec7ccead140e6ae28ee0969 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
+@@ -270,6 +270,12 @@ public final class ChunkEntitySlices {
+             this.hardCollidingEntities.addEntity(entity, sectionIndex);
+         }
+ 
++        if (conflux.Islands.PARALLEL) { synchronized (this) { this.confluxAddToMaps(entity, sectionIndex); } } else this.confluxAddToMaps(entity, sectionIndex); // Conflux - neighbouring sub-areas may query this chunk
++
++        return true;
++    }
++
++    private void confluxAddToMaps(final Entity entity, final int sectionIndex) {
+         for (final Iterator<Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection>> iterator =
+              this.entitiesByClass.reference2ObjectEntrySet().fastIterator(); iterator.hasNext();) {
+             final Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection> entry = iterator.next();
+@@ -286,8 +292,6 @@ public final class ChunkEntitySlices {
+             this.entitiesByType.put(entity.getType(), byType = new EntityCollectionBySection(this));
+             byType.addEntity(entity, sectionIndex);
+         }
+-
+-        return true;
+     }
+ 
+     public boolean removeEntity(final Entity entity, final int chunkSection) {
+@@ -304,6 +308,12 @@ public final class ChunkEntitySlices {
+             this.hardCollidingEntities.removeEntity(entity, sectionIndex);
+         }
+ 
++        if (conflux.Islands.PARALLEL) { synchronized (this) { this.confluxRemoveFromMaps(entity, sectionIndex); } } else this.confluxRemoveFromMaps(entity, sectionIndex); // Conflux
++
++        return true;
++    }
++
++    private void confluxRemoveFromMaps(final Entity entity, final int sectionIndex) {
+         for (final Iterator<Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection>> iterator =
+              this.entitiesByClass.reference2ObjectEntrySet().fastIterator(); iterator.hasNext();) {
+             final Reference2ObjectMap.Entry<Class<? extends Entity>, EntityCollectionBySection> entry = iterator.next();
+@@ -315,8 +325,6 @@ public final class ChunkEntitySlices {
+ 
+         final EntityCollectionBySection byType = this.entitiesByType.get(entity.getType());
+         byType.removeEntity(entity, sectionIndex);
+-
+-        return true;
+     }
+ 
+     public void getHardCollidingEntities(final Entity except, final AABB box, final List<Entity> into, final Predicate<? super Entity> predicate) {
+@@ -335,7 +343,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> void getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
+-        final EntityCollectionBySection byType = this.entitiesByType.get(type);
++        final EntityCollectionBySection byType = this.confluxByType(type); // Conflux
+ 
+         if (byType != null) {
+             byType.getEntities((Entity)null, box, (List)into, (Predicate) predicate);
+@@ -344,7 +352,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> boolean getEntities(final EntityType<?> type, final AABB box, final List<? super T> into,
+                                                   final Predicate<? super T> predicate, final int maxCount) {
+-        final EntityCollectionBySection byType = this.entitiesByType.get(type);
++        final EntityCollectionBySection byType = this.confluxByType(type); // Conflux
+ 
+         if (byType != null) {
+             return byType.getEntitiesLimited((Entity)null, box, (List)into, (Predicate)predicate, maxCount);
+@@ -353,6 +361,30 @@ public final class ChunkEntitySlices {
+         return false;
+     }
+ 
++    // Conflux start
++    private EntityCollectionBySection confluxByType(final EntityType<?> type) {
++        if (conflux.Islands.PARALLEL) {
++            synchronized (this) {
++                return this.entitiesByType.get(type);
++            }
++        }
++        return this.entitiesByType.get(type);
++    }
++
++    private EntityCollectionBySection confluxByClass(final Class<? extends Entity> clazz) {
++        if (conflux.Islands.PARALLEL) {
++            synchronized (this) {
++                EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++                if (collection == null) {
++                    this.entitiesByClass.put(clazz, collection = this.initClass(clazz));
++                }
++                return collection;
++            }
++        }
++        return this.entitiesByClass.get(clazz);
++    }
++    // Conflux end
++
+     protected EntityCollectionBySection initClass(final Class<? extends Entity> clazz) {
+         final EntityCollectionBySection ret = new EntityCollectionBySection(this);
+ 
+@@ -378,7 +410,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> void getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                final Predicate<? super T> predicate) {
+-        EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++        EntityCollectionBySection collection = this.confluxByClass(clazz); // Conflux - get or create under a lock while islands run
+         if (collection != null) {
+             collection.getEntities(except, box, (List)into, (Predicate)predicate);
+         } else {
+@@ -389,7 +421,7 @@ public final class ChunkEntitySlices {
+ 
+     public <T extends Entity> boolean getEntities(final Class<? extends T> clazz, final Entity except, final AABB box, final List<? super T> into,
+                                                   final Predicate<? super T> predicate, final int maxCount) {
+-        EntityCollectionBySection collection = this.entitiesByClass.get(clazz);
++        EntityCollectionBySection collection = this.confluxByClass(clazz); // Conflux - get or create under a lock while islands run
+         if (collection != null) {
+             return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
+         } else {
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 0d580c18eb934d581209dc55f8b3bf63b5a9b2c7..c92e855304cb822fca7f08d606ed3fc31094ed55 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -458,6 +458,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+     @Override
+     public final void moonrise$executeMidTickTasks() {
++        if (conflux.Islands.PARALLEL) return; // Conflux - chunk-system main-thread tasks run between island phases, never on island threads
+         final long startTime = System.nanoTime();
+         if ((startTime - this.lastMidTickExecute) <= CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME || (startTime - this.lastMidTickExecuteFailure) <= TASK_EXECUTION_FAILURE_BACKOFF) {
+             // it's shown to be bad to constantly hit the queue (chunk loads slow to a crawl), even if no tasks are executed.
+diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
+index d2a379b55467af19d9c7915e6964f97ca7ea264f..0c2fcd1fcf01859862ce38b75f48a6f8c34643ad 100644
+--- a/net/minecraft/world/level/storage/SavedDataStorage.java
++++ b/net/minecraft/world/level/storage/SavedDataStorage.java
+@@ -62,7 +62,7 @@ public class SavedDataStorage implements AutoCloseable {
+         }
+     }
+ 
+-    public <T extends SavedData> T computeIfAbsent(final SavedDataType<T> type) {
++    public synchronized <T extends SavedData> T computeIfAbsent(final SavedDataType<T> type) { // Conflux - island code may look up saved data
+         T data = this.get(type);
+         if (data != null) {
+             return data;
+@@ -73,7 +73,7 @@ public class SavedDataStorage implements AutoCloseable {
+         return newData;
+     }
+ 
+-    public <T extends SavedData> @Nullable T get(final SavedDataType<T> type) {
++    public synchronized <T extends SavedData> @Nullable T get(final SavedDataType<T> type) { // Conflux - island code may look up saved data
+         Optional<SavedData> data = this.cache.get(type);
+         if (data == null) {
+             data = Optional.ofNullable(this.readSavedData(type));
+@@ -101,7 +101,7 @@ public class SavedDataStorage implements AutoCloseable {
+         return null;
+     }
+ 
+-    public <T extends SavedData> void set(final SavedDataType<T> type, final T data) {
++    public synchronized <T extends SavedData> void set(final SavedDataType<T> type, final T data) { // Conflux - island code may look up saved data
+         this.cache.put(type, Optional.of(data));
+         data.setDirty();
+     }

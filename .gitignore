@@ -1,0 +1,17 @@
+.gradle/
+build/
+/paper-api/
+/paper-server/
+/confluence-api/build.gradle.kts
+/confluence-server/build.gradle.kts
+/confluence-server/src/minecraft/
+/run/
+*.iml
+.idea/
+/.checkstyle/
+/paper-checkstyle/
+/confluence-checkstyle/build.gradle.kts
+/test-plugin.settings.gradle.kts
+/dist/
+/benchkit/data/
+/benchkit/runs/

@@ -1,0 +1,376 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 03:38:27 +0100
+Subject: [PATCH] Exact many-player scans: nearest-player index and Guava-free
+ waypoint table
+
+F1. ServerLevel answers getNearestPlayer / TargetingConditions player
+queries / hasNearbyAlivePlayer* from confluence.PlayerIndex (exact, verified;
+vanilla fallback). ServerWaypointManager keeps HashBasedTable's per-receiver
+order with a direct column index instead of Guava view scans.
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 78a90480c02a09c63b745c3dd0c9159509532193..c5acb265c6796edc63f27c722c1ed6f6e9c631fb 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -2652,6 +2652,65 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return this.players;
+     }
+ 
++    // Confluence start - F1 exact nearest-player index
++    public final confluence.PlayerIndex confluencePlayerIndex = new confluence.PlayerIndex(this);
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final double x, final double y, final double z, final double range, final java.util.function.@Nullable Predicate<Entity> predicate) {
++        if (confluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.confluencePlayerIndex.nearest(x, y, z, range, predicate);
++            if (this.confluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(x, y, z, range, predicate);
++    }
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final net.minecraft.world.entity.ai.targeting.TargetingConditions targetConditions, final net.minecraft.world.entity.LivingEntity source) {
++        if (confluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.confluencePlayerIndex.nearestTargeting(targetConditions, source, source.getX(), source.getY(), source.getZ());
++            if (this.confluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(targetConditions, source);
++    }
++
++    @Override
++    public net.minecraft.world.entity.player.@Nullable Player getNearestPlayer(final net.minecraft.world.entity.ai.targeting.TargetingConditions targetConditions, final net.minecraft.world.entity.LivingEntity source, final double x, final double y, final double z) {
++        if (confluence.PlayerIndex.enabled()) {
++            final net.minecraft.world.entity.player.Player r = this.confluencePlayerIndex.nearestTargeting(targetConditions, source, x, y, z);
++            if (this.confluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.getNearestPlayer(targetConditions, source, x, y, z);
++    }
++
++    @Override
++    public boolean hasNearbyAlivePlayer(final double x, final double y, final double z, final double range) {
++        if (confluence.PlayerIndex.enabled()) {
++            final boolean r = this.confluencePlayerIndex.anyWithin(x, y, z, range, confluence.PlayerIndex.ALIVE_NON_SPECTATOR);
++            if (this.confluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.hasNearbyAlivePlayer(x, y, z, range);
++    }
++
++    @Override
++    public boolean hasNearbyAlivePlayerThatAffectsSpawning(final double x, final double y, final double z, final double range) {
++        if (confluence.PlayerIndex.enabled()) {
++            final boolean r = this.confluencePlayerIndex.anyWithin(x, y, z, range, net.minecraft.world.entity.EntitySelector.PLAYER_AFFECTS_SPAWNING);
++            if (this.confluencePlayerIndex.answeredLast()) {
++                return r;
++            }
++        }
++        return ServerEntityGetter.super.hasNearbyAlivePlayerThatAffectsSpawning(x, y, z, range);
++    }
++    // Confluence end - F1
++
+     @Override
+     public void updatePOIOnBlockStateChange(final BlockPos pos, final BlockState oldState, final BlockState newState) {
+         Optional<Holder<PoiType>> oldType = PoiTypes.forState(oldState);
+@@ -3114,6 +3173,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.add(player);
++                confluence.PlayerIndex.onPlayerListChanged(); // Confluence - F1
+                 if (player.isReceivingWaypoints()) {
+                     ServerLevel.this.getWaypointManager().addPlayer(player);
+                 }
+@@ -3191,6 +3251,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             ServerLevel.this.getChunkSource().removeEntity(entity);
+             if (entity instanceof ServerPlayer player) {
+                 ServerLevel.this.players.remove(player);
++                confluence.PlayerIndex.onPlayerListChanged(); // Confluence - F1
+                 ServerLevel.this.getWaypointManager().removePlayer(player);
+                 ServerLevel.this.updateSleepingPlayerList();
+             }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index b9748a392c9f76e61a1b673085b4dd74c007c70d..64f0cfad5931ceac761cd42c31c7be047c2304cc 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -25,6 +25,142 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     public ServerWaypointManager(net.minecraft.server.level.ServerLevel serverLevel) {
+         this.locatorBarEnabled = serverLevel.getGameRules().get(GameRules.LOCATOR_BAR);
+     }
++
++    // Confluence start - F1 exact waypoint table without Guava view scans.
++    // rows mirror HashBasedTable's backing map (LinkedHashMap of LinkedHashMap), so per-receiver
++    // iteration order (the only order a client can observe) is identical; cols is a direct column index.
++    private static final class ConfluenceCfg {
++        static final boolean FAST = confluence.ConfluenceConfig.flag("waypointTable", true);
++        static final boolean VERIFY = FAST && confluence.ConfluenceConfig.VERIFY;
++    }
++    // decided once per manager at construction (after profile defaults); never mixes paths
++    private final boolean CONFLUENCE_FAST = ConfluenceCfg.FAST;
++    public static boolean confluenceFastEnabled() { return ConfluenceCfg.FAST; }
++    private final java.util.LinkedHashMap<ServerPlayer, java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection>> confluenceRows = new java.util.LinkedHashMap<>();
++    private final java.util.HashMap<WaypointTransmitter, java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection>> confluenceCols = new java.util.HashMap<>();
++    private final boolean CONFLUENCE_VERIFY = ConfluenceCfg.VERIFY;
++    public static long confluenceVerifyChecks, confluenceVerifyFails;
++    private int confluenceOps;
++    private ServerPlayer[] confluenceScratchP = new ServerPlayer[16];
++    private WaypointTransmitter[] confluenceScratchW = new WaypointTransmitter[16];
++
++    private WaypointTransmitter.Connection cPut(final ServerPlayer player, final WaypointTransmitter waypoint, final WaypointTransmitter.Connection connection) {
++        if (CONFLUENCE_VERIFY) this.connections.put(player, waypoint, connection);
++        this.confluenceCols.computeIfAbsent(waypoint, k -> new java.util.HashMap<>()).put(player, connection);
++        return this.confluenceRows.computeIfAbsent(player, k -> new java.util.LinkedHashMap<>()).put(waypoint, connection);
++    }
++
++    private WaypointTransmitter.Connection cRemove(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        if (CONFLUENCE_VERIFY) this.connections.remove(player, waypoint);
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.confluenceRows.get(player);
++        if (row == null) {
++            return null;
++        }
++        final WaypointTransmitter.Connection old = row.remove(waypoint);
++        if (old == null) {
++            return null;
++        }
++        if (row.isEmpty()) {
++            this.confluenceRows.remove(player);
++        }
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.confluenceCols.get(waypoint);
++        if (col != null) {
++            col.remove(player);
++            if (col.isEmpty()) {
++                this.confluenceCols.remove(waypoint);
++            }
++        }
++        return old;
++    }
++
++    private WaypointTransmitter.Connection cGet(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.confluenceRows.get(player);
++        return row == null ? null : row.get(waypoint);
++    }
++
++    private boolean cContains(final ServerPlayer player, final WaypointTransmitter waypoint) {
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.confluenceCols.get(waypoint);
++        return col != null && col.containsKey(player);
++    }
++
++    /** Verify mode: the mirrored Guava table must hold the same pairs with identical per-receiver order. */
++    private void cVerify() {
++        if (!CONFLUENCE_VERIFY || (++this.confluenceOps & 255) != 0) return;
++        confluenceVerifyChecks++;
++        boolean ok = new java.util.ArrayList<>(this.connections.rowKeySet()).equals(new java.util.ArrayList<>(this.confluenceRows.keySet()));
++        if (ok) {
++            for (java.util.Map.Entry<ServerPlayer, java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection>> e : this.confluenceRows.entrySet()) {
++                java.util.Map<WaypointTransmitter, WaypointTransmitter.Connection> g = this.connections.row(e.getKey());
++                if (!new java.util.ArrayList<>(g.entrySet()).equals(new java.util.ArrayList<>(e.getValue().entrySet()))) { ok = false; break; }
++            }
++        }
++        int colPairs = 0;
++        for (java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> c : this.confluenceCols.values()) colPairs += c.size();
++        ok &= colPairs == this.connections.size();
++        if (!ok && confluenceVerifyFails++ < 10) {
++            System.out.println("[Confluence] verify waypointTable MISMATCH rows=" + this.confluenceRows.size() + " guavaRows=" + this.connections.rowKeySet().size()
++                + " pairs=" + colPairs + " guavaPairs=" + this.connections.size());
++        }
++    }
++
++    private void cUpdateWaypoint(final WaypointTransmitter waypoint) {
++        this.cVerify();
++        final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.confluenceCols.get(waypoint);
++        int n = 0;
++        if (col != null) {
++            if (this.confluenceScratchP.length < col.size()) {
++                this.confluenceScratchP = new ServerPlayer[Math.max(col.size(), this.confluenceScratchP.length * 2)];
++            }
++            for (ServerPlayer p : col.keySet()) {
++                this.confluenceScratchP[n++] = p;
++            }
++        }
++        final ServerPlayer[] snap = this.confluenceScratchP;
++        for (int i = 0; i < n; ++i) {
++            final ServerPlayer receiver = snap[i];
++            snap[i] = null;
++            // vanilla reads the live value of each snapshotted entry when it is processed
++            final WaypointTransmitter.Connection connection = this.cGet(receiver, waypoint);
++            if (connection != null) {
++                this.updateConnection(receiver, waypoint, connection);
++            }
++        }
++        for (ServerPlayer player : this.players) {
++            if (!this.cContains(player, waypoint)) {
++                this.createConnection(player, waypoint);
++            }
++        }
++    }
++
++    private void cUpdatePlayer(final ServerPlayer player) {
++        this.cVerify();
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.confluenceRows.get(player);
++        int n = 0;
++        if (row != null) {
++            if (this.confluenceScratchW.length < row.size()) {
++                this.confluenceScratchW = new WaypointTransmitter[Math.max(row.size(), this.confluenceScratchW.length * 2)];
++            }
++            for (WaypointTransmitter w : row.keySet()) {
++                this.confluenceScratchW[n++] = w;
++            }
++        }
++        final WaypointTransmitter[] snap = this.confluenceScratchW;
++        for (int i = 0; i < n; ++i) {
++            final WaypointTransmitter waypoint = snap[i];
++            snap[i] = null;
++            final WaypointTransmitter.Connection connection = this.cGet(player, waypoint);
++            if (connection != null) {
++                this.updateConnection(player, waypoint, connection);
++            }
++        }
++        final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> rowAfter = this.confluenceRows.get(player);
++        for (WaypointTransmitter waypoint : this.waypoints) {
++            if (rowAfter == null ? !this.cContains(player, waypoint) : !rowAfter.containsKey(waypoint)) {
++                this.createConnection(player, waypoint);
++            }
++        }
++    }
++    // Confluence end - F1
+     // Paper end - optimize ServerWaypointManager with locator bar disabled
+ 
+     @Override
+@@ -40,6 +176,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     @Override
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
++        if (CONFLUENCE_FAST) { if (this.waypoints.contains(waypoint)) this.cUpdateWaypoint(waypoint); return; } // Confluence - F1
+         if (this.waypoints.contains(waypoint)) {
+             Map<ServerPlayer, WaypointTransmitter.Connection> playerConnection = Tables.transpose(this.connections).row(waypoint);
+             SetView<ServerPlayer> potentialPlayers = Sets.difference(this.players, playerConnection.keySet());
+@@ -56,6 +193,19 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
++        // Confluence start - F1
++        if (CONFLUENCE_FAST) {
++            final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.confluenceCols.get(waypoint);
++            if (col != null) {
++                for (ServerPlayer player : new java.util.ArrayList<>(col.keySet())) {
++                    final WaypointTransmitter.Connection c = this.cRemove(player, waypoint);
++                    if (c != null) c.disconnect();
++                }
++            }
++            this.waypoints.remove(waypoint);
++            return;
++        }
++        // Confluence end - F1
+         this.connections.column(waypoint).forEach((player, connection) -> connection.disconnect());
+         Tables.transpose(this.connections).row(waypoint).clear();
+         this.waypoints.remove(waypoint);
+@@ -77,6 +227,7 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     public void updatePlayer(final ServerPlayer player) {
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
++        if (CONFLUENCE_FAST) { this.cUpdatePlayer(player); return; } // Confluence - F1
+         Map<WaypointTransmitter, WaypointTransmitter.Connection> waypointConnections = this.connections.row(player);
+         SetView<WaypointTransmitter> potentialWaypoints = Sets.difference(this.waypoints, waypointConnections.keySet());
+ 
+@@ -90,6 +241,20 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void removePlayer(final ServerPlayer player) {
++        // Confluence start - F1
++        if (CONFLUENCE_FAST) {
++            final java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row = this.confluenceRows.get(player);
++            if (row != null) {
++                for (WaypointTransmitter w : new java.util.ArrayList<>(row.keySet())) {
++                    final WaypointTransmitter.Connection c = this.cRemove(player, w);
++                    if (c != null) c.disconnect();
++                }
++            }
++            this.untrackWaypoint(player);
++            this.players.remove(player);
++            return;
++        }
++        // Confluence end - F1
+         this.connections.row(player).values().removeIf(connection -> {
+             connection.disconnect();
+             return true;
+@@ -99,6 +264,16 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void breakAllConnections() {
++        // Confluence start - F1
++        if (CONFLUENCE_FAST) {
++            for (java.util.LinkedHashMap<WaypointTransmitter, WaypointTransmitter.Connection> row : this.confluenceRows.values()) {
++                row.values().forEach(WaypointTransmitter.Connection::disconnect);
++            }
++            this.confluenceRows.clear();
++            this.confluenceCols.clear();
++            return;
++        }
++        // Confluence end - F1
+         this.connections.values().forEach(WaypointTransmitter.Connection::disconnect);
+         this.connections.clear();
+     }
+@@ -125,10 +300,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+         if (player != waypoint) {
+             if (isLocatorBarEnabledFor(player)) {
+                 waypoint.makeWaypointConnectionWith(player).ifPresentOrElse(connection -> {
++                    if (CONFLUENCE_FAST) this.cPut(player, waypoint, connection); else // Confluence - F1
+                     this.connections.put(player, waypoint, connection);
+                     connection.connect();
+                 }, () -> {
+-                    WaypointTransmitter.Connection connection = this.connections.remove(player, waypoint);
++                    WaypointTransmitter.Connection connection = CONFLUENCE_FAST ? this.cRemove(player, waypoint) : this.connections.remove(player, waypoint); // Confluence - F1
+                     if (connection != null) {
+                         connection.disconnect();
+                     }
+@@ -145,9 +321,11 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+                 } else {
+                     waypoint.makeWaypointConnectionWith(player).ifPresentOrElse(newConnection -> {
+                         newConnection.connect();
++                        if (CONFLUENCE_FAST) this.cPut(player, waypoint, newConnection); else // Confluence - F1
+                         this.connections.put(player, waypoint, newConnection);
+                     }, () -> {
+                         connection.disconnect();
++                        if (CONFLUENCE_FAST) this.cRemove(player, waypoint); else // Confluence - F1
+                         this.connections.remove(player, waypoint);
+                     });
+                 }
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index bea975af0b8be42883bac92d0366cf93ebadc0fc..7b169b2ae205860e5c97c158983059764ab60e9b 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -5186,6 +5186,7 @@ public abstract class Entity
+             synchronized (this.posLock) { // Paper - detailed watchdog information
+             this.position = new Vec3(x, y, z);
+             } // Paper - detailed watchdog information
++            if (this instanceof ServerPlayer) confluence.PlayerIndex.EPOCH++; // Confluence - F1
+             int fx = Mth.floor(x);
+             int fy = Mth.floor(y);
+             int fz = Mth.floor(z);
+diff --git a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+index bd6d9fdeb468428bdf35e888be141293088228a4..7337caae7528b16d7e593377aed4748367c44e07 100644
+--- a/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
++++ b/net/minecraft/world/entity/ai/targeting/TargetingConditions.java
+@@ -11,6 +11,16 @@ public class TargetingConditions {
+     private static final double MIN_VISIBILITY_DISTANCE_FOR_INVISIBLE_TARGET = 2.0;
+     private final boolean isCombat;
+     private double range = -1.0;
++
++    // Confluence start - F1 the nearest-player index needs the eligibility bound
++    public double confluenceRange() {
++        return this.range;
++    }
++
++    public boolean confluenceTestInvisible() {
++        return this.testInvisible;
++    }
++    // Confluence end - F1
+     private boolean checkLineOfSight = true;
+     private boolean testInvisible = true;
+     private TargetingConditions.@Nullable Selector selector;

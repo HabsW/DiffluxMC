@@ -1,0 +1,5 @@
+name: ConfluxParity
+version: 1.0
+main: conflux.parity.ParityPlugin
+api-version: '26.3'
+description: Counts gameplay outcomes (spawns, deaths, drops, hopper pickups, growth) for Paper vs Conflux farm parity.
