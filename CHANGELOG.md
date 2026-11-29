@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (Paper 26.3 build 263)
+
+- Modes: normal (unchanged), balanced and performance, set in `difflux.yml`, every setting overridable
+- Entity activation range check interval (balanced: every 4 ticks, performance: every 20)
+- Distance-based AI throttling for mobs far from players (villagers, allays, golems and a few others exempt)
+
 ## 0.1.0 (Paper 26.3 build 263)
 
 - First release

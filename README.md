@@ -12,7 +12,7 @@ stay, so normal plugins keep working, and farms and redstone were tested against
 
 ## Download
 
-**[Download difflux-26.3-0.1.0.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.1.0/difflux-26.3-0.1.0.jar)**
+**[Download difflux-26.3-0.2.0.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.0/difflux-26.3-0.2.0.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
@@ -25,7 +25,7 @@ This is an early version. Back up your worlds and try it on a test copy first.
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.1.0.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.0.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
@@ -52,6 +52,19 @@ Paper vs Difflux on the same PC (Ryzen 9 9950X3D, 8 cores for the server), bots 
 Paper's tick stays the same from 1 to 8 cores, Difflux's goes from 34.6 ms to 8.6 ms. On an emulated weak
 8-core CPU, Paper ran the 30-player world at 6 TPS and Difflux at 20 TPS. More in
 [docs/DIFFLUX-BENCHMARKS.md](docs/DIFFLUX-BENCHMARKS.md).
+
+## Modes
+
+Pick one in `difflux.yml` (created on first start). Plugins work in all three.
+
+- **normal**: Paper behaviour plus multicore ticking (the default)
+- **balanced**: entity activation checked every 4 ticks, mobs 48+ blocks from every player run their AI less often
+- **performance**: for survival servers, mob AI slows down from 12 blocks out; farms that need far-away mob AI
+  run slower
+
+Every setting of a mode can be overridden on its own. With 100 players on 16 threads: normal 16.7 ms mean tick,
+balanced 15.1 ms, performance 14.7 ms (Leaf: 38.6 ms). Details and the weak-CPU numbers:
+[docs/DIFFLUX-MODES.md](docs/DIFFLUX-MODES.md).
 
 ## Plugins
 
@@ -91,6 +104,7 @@ JVM flags, all optional:
 
 | Flag | Default | |
 |---|---|---|
+| `-Ddifflux.mode=balanced` | normal | mode (or set it in `difflux.yml`) |
 | `-Ddifflux.islands=false` | on | turn islands off (plain Diffluence) |
 | `-Ddifflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.islandSafePlugins=A,B` | | treat these plugins as island-safe |
