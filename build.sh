@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Conflux build (Confluence base + island multithreading): pinned Paper commit (gradle.properties: paperRef), pinned paperweight and
-# Gradle wrapper, JDK 25. Produces dist/confluence-<mc>-<version>.jar and dist/SHA256SUMS.
+# Difflux build (Diffluence base + island multithreading): pinned Paper commit (gradle.properties: paperRef), pinned paperweight and
+# Gradle wrapper, JDK 25. Produces dist/diffluence-<mc>-<version>.jar and dist/SHA256SUMS.
 #
 #   ./build.sh            # full build (apply patches + paperclip)
 #   ./build.sh --test     # also run Paper's unit tests on the patched server
@@ -15,25 +15,25 @@ export JAVA_HOME
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "build from a git clone (paperweight requirement)"; exit 2; }
 
 MC="$(grep '^mcVersion=' gradle.properties | cut -d= -f2)"
-VERSION="$(grep '^confluxVersion=' gradle.properties | cut -d= -f2)"
+VERSION="$(grep '^diffluxVersion=' gradle.properties | cut -d= -f2)"
 COMMIT="$(git rev-parse --short=9 HEAD)"
 # Reproducible archives: Paper's jar manifest uses BUILD_STARTED_AT (or the epoch) for Build-Time.
 export BUILD_STARTED_AT="${BUILD_STARTED_AT:-$(git log -1 --format=%cI HEAD | python3 -c 'import sys,datetime; print(datetime.datetime.fromisoformat(sys.stdin.read().strip()).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')}"
 
 # The manifest's Git-Branch must not depend on how the commit was checked out (branch vs detached tag).
-export CONFLUENCE_GIT_BRANCH="${CONFLUENCE_GIT_BRANCH:-main}"
+export DIFFLUENCE_GIT_BRANCH="${DIFFLUENCE_GIT_BRANCH:-main}"
 
 ./gradlew applyAllPatches --console=plain
-./gradlew :confluence-server:createPaperclipJar --console=plain
+./gradlew :diffluence-server:createPaperclipJar --console=plain
 if [[ "${1:-}" == "--test" ]]; then
-  ./gradlew :confluence-server:test --console=plain
+  ./gradlew :diffluence-server:test --console=plain
 fi
 
 mkdir -p dist
-OUT="dist/conflux-$MC-$VERSION.jar"
+OUT="dist/difflux-$MC-$VERSION.jar"
 # paperweight writes the paperclip jar with wall-clock entry times: rewrite it with sorted entries, the
 # commit time and fixed permissions so the same commit always gives the same bytes.
-python3 - confluence-server/build/libs/confluence-paperclip-*.jar "$OUT" "$BUILD_STARTED_AT" <<'EOF'
+python3 - diffluence-server/build/libs/diffluence-paperclip-*.jar "$OUT" "$BUILD_STARTED_AT" <<'EOF'
 import sys, zipfile, datetime
 src, dst, when = sys.argv[1], sys.argv[2], sys.argv[3]
 t = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ")

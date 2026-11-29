@@ -1,0 +1,137 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 04:21:06 +0100
+Subject: [PATCH] Exact parallel natural-spawn state census
+
+F3. Workers evaluate the pure per-entity part of NaturalSpawner.createState
+(eligibility, full-chunk lookup, biome-attribute spawn cost) while the tick
+thread waits; every side effect is replayed on the tick thread in vanilla
+entity order. Worker failure falls back to the vanilla loop.
+
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index ef53d4d17222a882dd3d33575096c864a0a00a06..5867c54d5d263e52d8d73112ebdc8ca6a572ebee 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -564,9 +564,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+                 }
+                 // Paper end - per player mob spawning backoff
+             }
+-            spawnCookie = NaturalSpawner.createState(chunkCount, this.level, this::getFullChunk, null, true);
++            spawnCookie = NaturalSpawner.diffluenceCreateState(chunkCount, this.level, this, null, true); // Diffluence - F3
+         } else {
+-            spawnCookie = NaturalSpawner.createState(chunkCount, this.level, this::getFullChunk, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false);
++            spawnCookie = NaturalSpawner.diffluenceCreateState(chunkCount, this.level, this, !this.level.paperConfig().entities.spawning.perPlayerMobSpawns ? new LocalMobCapCalculator(this.chunkMap) : null, false); // Diffluence - F3
+         }
+         // Paper end - Optional per player mob spawns
+         this.lastSpawnState = spawnCookie;
+@@ -631,6 +631,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         }
+     }
+ 
++    public void diffluenceGetFullChunk(final long chunkKey, final Consumer<LevelChunk> output) { // Diffluence - F3 (same as getFullChunk)
++        this.getFullChunk(chunkKey, output);
++    }
++
+     private void getFullChunk(final long chunkKey, final Consumer<LevelChunk> output) {
+         // Paper start - rewrite chunk system
+         // note: bypass currentlyLoaded from getChunkNow
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 06c63a3429d010546c8b9de610cbae7bf6bb6935..f4861bf34bf219011b44dd95ee6e8f0caee96632 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -121,6 +121,95 @@ public final class NaturalSpawner {
+         return new NaturalSpawner.SpawnState(spawnableChunkCount, mobCounts, spawnPotential, localMobCapCalculator);
+     }
+ 
++    // Diffluence start - F3 exact parallel spawn-state census
++    public static final boolean DIFFLUENCE_PARALLEL_STATE = diffluence.DiffluenceConfig.flag("parallelSpawnState", true) && diffluence.Workers.available();
++    private static final int DIFFLUENCE_STATE_MIN_ENTITIES = 1024;
++    private static final int DIFFLUENCE_STATE_GRAIN = 512;
++
++    /**
++     * Same result and side effects as {@code createState(count, level, chunkCache::getFullChunk, lmc, countMobs)}.
++     * Workers evaluate the pure per-entity part (eligibility, full-chunk lookup, biome-attribute spawn cost) while
++     * the tick thread waits; the tick thread then replays every side effect (potential charges, mob counts,
++     * local/per-player caps) in vanilla entity order. Any worker failure discards the results and runs vanilla.
++     */
++    public static NaturalSpawner.SpawnState diffluenceCreateState(
++        final int spawnableChunkCount, final ServerLevel level, final net.minecraft.server.level.ServerChunkCache chunkCache,
++        final @Nullable LocalMobCapCalculator localMobCapCalculator, final boolean countMobs
++    ) {
++        if (DIFFLUENCE_PARALLEL_STATE) {
++            final java.util.ArrayList<Entity> list = new java.util.ArrayList<>(4096);
++            for (final Entity entity : level.getAllEntities()) {
++                list.add(entity);
++            }
++            final int n = list.size();
++            if (n >= DIFFLUENCE_STATE_MIN_ENTITIES) {
++                final Entity[] entities = list.toArray(new Entity[0]);
++                final LevelChunk[] chunks = new LevelChunk[n];
++                final MobSpawnSettings.MobSpawnCost[] costs = new MobSpawnSettings.MobSpawnCost[n];
++                final MobCategory[] categories = new MobCategory[n];
++                final boolean countAll = level.paperConfig().entities.spawning.countAllMobsForSpawning;
++                boolean ok = true;
++                try {
++                    diffluence.Workers.parallelFor(n, DIFFLUENCE_STATE_GRAIN, (from, to) -> {
++                        for (int i = from; i < to; ++i) {
++                            final Entity entity = entities[i];
++                            if (!(entity instanceof Mob mob && (mob.isPersistenceRequired() || mob.requiresCustomPersistence()))) {
++                                final MobCategory category = entity.getType().getCategory();
++                                if (category != MobCategory.MISC) {
++                                    if (!countAll
++                                        && !(entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
++                                        || entity.spawnReason == org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CHUNK_GEN)) {
++                                        continue;
++                                    }
++                                    final BlockPos pos = entity.blockPosition();
++                                    final LevelChunk chunk = chunkCache.fullChunks.get(ChunkPos.pack(pos)); // == getFullChunk
++                                    if (chunk != null) {
++                                        final MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
++                                        costs[i] = naturalMobSpawns.getMobSpawnCost(entity.getType());
++                                        categories[i] = category;
++                                        chunks[i] = chunk;
++                                    }
++                                }
++                            }
++                        }
++                    });
++                } catch (final Throwable t) {
++                    ok = false;
++                }
++                if (ok) {
++                    final PotentialCalculator spawnPotential = new PotentialCalculator();
++                    final Object2IntOpenHashMap<MobCategory> mobCounts = new Object2IntOpenHashMap<>();
++                    for (int i = 0; i < n; ++i) {
++                        final LevelChunk chunk = chunks[i];
++                        if (chunk == null) {
++                            continue;
++                        }
++                        final Entity entity = entities[i];
++                        final MobCategory category = categories[i];
++                        final MobSpawnSettings.MobSpawnCost mobSpawnCost = costs[i];
++                        if (mobSpawnCost != null) {
++                            spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
++                        }
++                        if (localMobCapCalculator != null && entity instanceof Mob) {
++                            localMobCapCalculator.addMob(chunk.getPos(), category);
++                        }
++                        mobCounts.addTo(category, 1);
++                        if (countMobs) {
++                            ((ServerLevel) chunk.getLevel()).getChunkSource().chunkMap.updatePlayerMobTypeMap(entity);
++                        }
++                    }
++                    final NaturalSpawner.SpawnState state = new NaturalSpawner.SpawnState(spawnableChunkCount, mobCounts, spawnPotential, localMobCapCalculator);
++                    if (diffluence.DiffluenceConfig.VERIFY) {
++                        diffluence.SpawnStateVerify.compare(state, createState(spawnableChunkCount, level, chunkCache::diffluenceGetFullChunk, null, false), mobCounts);
++                    }
++                    return state;
++                }
++            }
++        }
++        return createState(spawnableChunkCount, level, chunkCache::diffluenceGetFullChunk, localMobCapCalculator, countMobs);
++    }
++    // Diffluence end - F3
++
+     public static List<MobCategory> getFilteredSpawningCategories(
+         final NaturalSpawner.SpawnState state, final boolean spawnFriendlies, final boolean spawnEnemies, final boolean spawnPersistent, final ServerLevel level // CraftBukkit - add level/spawnFriendlies
+     ) {

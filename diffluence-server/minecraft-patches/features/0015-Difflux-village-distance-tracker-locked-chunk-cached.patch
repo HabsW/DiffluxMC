@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:07:44 +0100
+Subject: [PATCH] Difflux: village distance tracker locked; chunk-cached island
+ cells
+
+
+diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+index 2d005401f57e567dbf9256ee4d897dd061bb639b..142085881b68f75e92ccf0c0bed1662e70754c67 100644
+--- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
++++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
+@@ -60,11 +60,14 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+     }
+ 
+     private void updateDistanceTracking(long section) {
+-        if (this.isVillageCenter(section)) {
++        final boolean center = this.isVillageCenter(section);
++        synchronized (this.villageDistanceTracker) { // Difflux - villagers in several islands change POI occupancy
++        if (center) {
+             this.villageDistanceTracker.setSource(section, POI_DATA_SOURCE);
+         } else {
+             this.villageDistanceTracker.removeSource(section);
+         }
++        }
+     }
+ 
+     @Override
+@@ -423,8 +426,10 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+ 
+     public int sectionsToVillage(final SectionPos sectionPos) {
+         // Paper start - rewrite chunk system
++        synchronized (this.villageDistanceTracker) { // Difflux - propagation mutates the tracker on read
+         this.villageDistanceTracker.propagateUpdates();
+         return convertBetweenLevels(this.villageDistanceTracker.getLevel(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionKey(sectionPos)));
++        }
+         // Paper end - rewrite chunk system
+     }
+ 
+@@ -436,7 +441,7 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+ 
+     @Override
+     public void tick(final BooleanSupplier haveTime) {
+-        this.villageDistanceTracker.propagateUpdates(); // Paper - rewrite chunk system
++        synchronized (this.villageDistanceTracker) { this.villageDistanceTracker.propagateUpdates(); } // Paper - rewrite chunk system // Difflux
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 76dae652c910e36c860791a8285bd9fee466d5b9..664419c033566b7ffecba6fb3f09fa080ccabb25 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -62,7 +62,8 @@ import net.minecraft.world.ticks.TickContainerAccess;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk { // Paper - rewrite chunk system // Paper - get block chunk optimisation
++public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk {
++    public difflux.Islands.Cell diffluxCell; // Difflux - cached island-grid cell // Paper - rewrite chunk system // Paper - get block chunk optimisation
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
+         @Override

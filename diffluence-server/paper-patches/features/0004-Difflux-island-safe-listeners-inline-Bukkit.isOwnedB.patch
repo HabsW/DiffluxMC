@@ -1,0 +1,97 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:28:15 +0100
+Subject: [PATCH] Difflux: island-safe listeners inline,
+ Bukkit.isOwnedByCurrentRegion by island
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 721c0f41e39e6f004d9dbbb01bbaa42a4dd5e300..b59150cabc9d94781a4a732996bddd48aa80155a 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -43,7 +43,8 @@ class PaperEventManager {
+         HandlerList handlers = event.getHandlers();
+         RegisteredListener[] listeners = handlers.getRegisteredListeners();
+         // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
+-        if (listeners.length > 0 && difflux.Islands.mustStop()) {
++        if (listeners.length > 0 && difflux.Islands.mustStop()
++            && (difflux.Islands.mustStopChecker() || !difflux.PluginSafety.allIslandSafe(listeners))) { // island-safe plugins run inline (not inside a checkerboard sub-phase)
+             difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
+             return;
+         }
+diff --git a/src/main/java/org/bukkit/craftbukkit/CraftServer.java b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+index efcf11bb4eb66b60f96920ec77ea61e2ed4fa90d..f7d8317d99e4f1cd26bc8071d77fd30b0f6853fc 100644
+--- a/src/main/java/org/bukkit/craftbukkit/CraftServer.java
++++ b/src/main/java/org/bukkit/craftbukkit/CraftServer.java
+@@ -310,58 +310,47 @@ public final class CraftServer implements Server {
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, io.papermc.paper.math.Position position) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4); // Difflux - island ownership
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, io.papermc.paper.math.Position position, int squareRadiusChunks) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), position.blockX() >> 4, position.blockZ() >> 4, squareRadiusChunks
+-        );
++        final int cx = position.blockX() >> 4, cz = position.blockZ() >> 4;
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), cx - squareRadiusChunks, cz - squareRadiusChunks, cx + squareRadiusChunks, cz + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Location location) {
+-        World world = location.getWorld();
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4
+-        );
++        return difflux.Islands.owns(((CraftWorld) location.getWorld()).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Location location, int squareRadiusChunks) {
+-        World world = location.getWorld();
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), location.getBlockX() >> 4, location.getBlockZ() >> 4, squareRadiusChunks
+-        );
++        final int cx = location.getBlockX() >> 4, cz = location.getBlockZ() >> 4;
++        return difflux.Islands.owns(((CraftWorld) location.getWorld()).getHandle(), cx - squareRadiusChunks, cz - squareRadiusChunks, cx + squareRadiusChunks, cz + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), chunkX, chunkZ
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), chunkX, chunkZ); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int chunkX, int chunkZ, int squareRadiusChunks) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), chunkX, chunkZ, squareRadiusChunks
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), chunkX - squareRadiusChunks, chunkZ - squareRadiusChunks, chunkX + squareRadiusChunks, chunkZ + squareRadiusChunks); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(World world, int minChunkX, int minChunkZ, int maxChunkX, int maxChunkZ) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(
+-            ((CraftWorld) world).getHandle(), minChunkX, minChunkZ, maxChunkX, maxChunkZ
+-        );
++        return difflux.Islands.owns(((CraftWorld) world).getHandle(), minChunkX, minChunkZ, maxChunkX, maxChunkZ); // Difflux
+     }
+ 
+     @Override
+     public final boolean isOwnedByCurrentRegion(Entity entity) {
+-        return ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(((org.bukkit.craftbukkit.entity.CraftEntity) entity).getHandleRaw());
++        final net.minecraft.world.entity.Entity handle = ((org.bukkit.craftbukkit.entity.CraftEntity) entity).getHandleRaw();
++        return handle.level() instanceof net.minecraft.server.level.ServerLevel level
++            ? difflux.Islands.owns(level, handle.getBlockX() >> 4, handle.getBlockZ() >> 4) // Difflux
++            : ca.spottedleaf.moonrise.common.util.TickThread.isTickThreadFor(handle);
+     }
+ 
+     @Override

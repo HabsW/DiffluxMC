@@ -15,34 +15,34 @@ paperweight {
 
         patchFile {
             path = "paper-server/build.gradle.kts"
-            outputFile = file("confluence-server/build.gradle.kts")
-            patchFile = file("confluence-server/build.gradle.kts.patch")
+            outputFile = file("diffluence-server/build.gradle.kts")
+            patchFile = file("diffluence-server/build.gradle.kts.patch")
         }
         patchFile {
             path = "paper-api/build.gradle.kts"
-            outputFile = file("confluence-api/build.gradle.kts")
-            patchFile = file("confluence-api/build.gradle.kts.patch")
+            outputFile = file("diffluence-api/build.gradle.kts")
+            patchFile = file("diffluence-api/build.gradle.kts.patch")
         }
         patchFile {
             path = "paper-checkstyle/build.gradle.kts"
-            outputFile = file("confluence-checkstyle/build.gradle.kts")
-            patchFile = file("confluence-checkstyle/build.gradle.kts.patch")
+            outputFile = file("diffluence-checkstyle/build.gradle.kts")
+            patchFile = file("diffluence-checkstyle/build.gradle.kts.patch")
         }
         patchDir("paperApi") {
             upstreamPath = "paper-api"
             excludes = setOf("build.gradle.kts")
-            patchesDir = file("confluence-api/paper-patches")
+            patchesDir = file("diffluence-api/paper-patches")
             outputDir = file("paper-api")
         }
         patchDir("paperCheckstyle") {
             upstreamPath = "paper-checkstyle"
             excludes = setOf("build.gradle.kts")
-            patchesDir = file("confluence-checkstyle/paper-patches")
+            patchesDir = file("diffluence-checkstyle/paper-patches")
             outputDir = file("paper-checkstyle")
         }
         patchDir("paperCheckstyleConfig") {
             upstreamPath = ".checkstyle"
-            patchesDir = file("confluence-checkstyle/config-patches")
+            patchesDir = file("diffluence-checkstyle/config-patches")
             outputDir = file(".checkstyle")
         }
     }
@@ -62,7 +62,7 @@ subprojects {
     }
 
     dependencies {
-        "checkstyle"(project(":confluence-checkstyle"))
+        "checkstyle"(project(":diffluence-checkstyle"))
     }
 
     tasks.withType<JavaCompile> {
@@ -98,7 +98,7 @@ tasks.register("printMinecraftVersion") {
     }
 }
 
-tasks.register("printConfluenceVersion") {
+tasks.register("printDiffluenceVersion") {
     doLast {
         println(project.version)
     }

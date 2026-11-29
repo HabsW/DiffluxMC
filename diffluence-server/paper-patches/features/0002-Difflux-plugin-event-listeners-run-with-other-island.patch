@@ -1,0 +1,24 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 02:57:28 +0100
+Subject: [PATCH] Difflux: plugin event listeners run with other islands
+ stopped
+
+
+diff --git a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+index 8b7a15af1eb2cc0318e26d7199c8e684de63cd72..721c0f41e39e6f004d9dbbb01bbaa42a4dd5e300 100644
+--- a/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
++++ b/src/main/java/io/papermc/paper/plugin/manager/PaperEventManager.java
+@@ -42,6 +42,12 @@ class PaperEventManager {
+ 
+         HandlerList handlers = event.getHandlers();
+         RegisteredListener[] listeners = handlers.getRegisteredListeners();
++        // Difflux start - plugin listeners run with every other island stopped, so they see the world as on Paper
++        if (listeners.length > 0 && difflux.Islands.mustStop()) {
++            difflux.Islands.stopTheWorldRun(() -> this.callEvent(event));
++            return;
++        }
++        // Difflux end
+ 
+         for (RegisteredListener registration : listeners) {
+             if (!registration.getPlugin().isEnabled()) {

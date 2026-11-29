@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Example launcher for Confluence (same as for Paper). Adjust MEMORY to your machine.
+# Example launcher for Diffluence (same as for Paper). Adjust MEMORY to your machine.
 #   ./start.sh                 # Aikar's G1 flags (the Paper community standard)
 #   GC=zgc ./start.sh          # generational ZGC (see docs/BENCHMARKS.md for when it helps)
 set -euo pipefail
 cd "$(dirname "$0")"
-JAR="${JAR:-$(ls confluence-*.jar | sort -V | tail -1)}"
+JAR="${JAR:-$(ls diffluence-*.jar | sort -V | tail -1)}"
 MEMORY="${MEMORY:-8G}"
 if [[ "${GC:-g1}" == zgc ]]; then
   GCFLAGS=(-XX:+UseZGC -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem)

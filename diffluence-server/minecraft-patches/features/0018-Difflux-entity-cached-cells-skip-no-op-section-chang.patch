@@ -1,0 +1,41 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:31:33 +0100
+Subject: [PATCH] Difflux: entity-cached cells, skip no-op section-change
+ deferral
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 1e4685f037e1a3193c5078455d2b6d7190f036e1..6c0ae32f14151c09b3aa28ac669a7e78bf3912ac 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -266,7 +266,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                     if (oldVisibility == newVisibility) {
+                         if (moved && newVisibility.isAccessible()) {
+                             if (EntityLookup.this.worldCallback != null) {
+-                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // Difflux - world bookkeeping replays after the island phase
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !(entity instanceof net.minecraft.world.entity.animal.allay.Allay || entity instanceof net.minecraft.world.entity.monster.warden.Warden) || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // only allays and wardens have dynamic listeners to move // Difflux - world bookkeeping replays after the island phase
+                             }
+                         }
+                         return;
+@@ -312,7 +312,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+ 
+                     if (moved && newVisibility.isAccessible()) {
+                         if (EntityLookup.this.worldCallback != null) {
+-                            final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // Difflux - world bookkeeping replays after the island phase
++                            final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !(entity instanceof net.minecraft.world.entity.animal.allay.Allay || entity instanceof net.minecraft.world.entity.monster.warden.Warden) || !difflux.Islands.defer(() -> diffluxCb.onSectionChange(entity))) diffluxCb.onSectionChange(entity); // only allays and wardens have dynamic listeners to move // Difflux - world bookkeeping replays after the island phase
+                         }
+                     }
+ 
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index e15ca0fde60fdf89866588ba0a9f785e90370ec6..c361ba952a1902ceee73ce23e4ed5148d5b773a3 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -301,6 +301,7 @@ public abstract class Entity
+     public double yOld;
+     public double zOld;
+     public boolean noPhysics;
++    public difflux.Islands.Cell diffluxCell; // Difflux - cached island-grid cell
+     protected final RandomSource random = DIFFLUX_SHARED_RANDOM; // Paper - Share random for entities to make them more random // Difflux - per island thread
+     private static final RandomSource DIFFLUX_SHARED_RANDOM = new difflux.IslandRandom(SHARED_RANDOM, true); // Difflux - Paper's shared random is not thread-safe (same sequence = duplicate UUIDs)
+     public int tickCount;

@@ -5,12 +5,12 @@ for p in $(pgrep -x java) $(pgrep -x bash); do
   [[ "$p" == "$self" || "$p" == "$parent" ]] && continue
   cmd="$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)"
   case "$cmd" in
-    *java*bench.out=*|*confluence.loadgen.LoadGen*|bash\ *scripts/run-busy.sh*|bash\ *scripts/campaign.sh*|*hostnoise.py*)
+    *java*bench.out=*|*diffluence.loadgen.LoadGen*|bash\ *scripts/run-busy.sh*|bash\ *scripts/campaign.sh*|*hostnoise.py*)
       echo "kill $p: ${cmd:0:90}"; kill "$p" 2>/dev/null ;;
   esac
 done
 sleep 8
 for p in $(pgrep -x java); do
   cmd="$(tr '\0' ' ' < /proc/$p/cmdline 2>/dev/null)"
-  case "$cmd" in *bench.out=*|*confluence.loadgen.LoadGen*) kill -9 "$p" 2>/dev/null; echo "kill -9 $p";; esac
+  case "$cmd" in *bench.out=*|*diffluence.loadgen.LoadGen*) kill -9 "$p" 2>/dev/null; echo "kill -9 $p";; esac
 done

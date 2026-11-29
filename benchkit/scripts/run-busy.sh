@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Realistic busy-server benchmark run (real TCP bot players + portable bench plugin).
 #
-# usage: run-busy.sh <label> <stock|confluence> [extra server -D/-XX flags...]
+# usage: run-busy.sh <label> <stock|diffluence> [extra server -D/-XX flags...]
 #   stock      = official Paper jar ($STOCK_JAR, default benchdata/jars/paper-26.3-263.jar)
-#   confluence = $CONFLUENCE_JAR (default benchdata/jars/confluence-dev.jar)
+#   diffluence = $DIFFLUENCE_JAR (default benchdata/jars/diffluence-dev.jar)
 #
 # env:
 #   BENCH_DATA data dir for jars/caches/templates (default benchkit/data)
@@ -17,16 +17,16 @@
 #   XMX        heap (default 8G)
 #   SERVER_CPUS / BOT_CPUS  taskset lists (default CCD0 V-cache 0-7,16-23 / CCD1 8-15,24-31)
 #   KEEP_WORLD 1 = keep the world after the run (template creation)
-#   CONFLUENCE_BENCH_RUN  run root (default benchkit/runs)
+#   DIFFLUENCE_BENCH_RUN  run root (default benchkit/runs)
 set -euo pipefail
 KIT="$(cd "$(dirname "$0")/.." && pwd)"
-LABEL="${1:?label}"; KIND="${2:?stock|confluence}"; shift 2
+LABEL="${1:?label}"; KIND="${2:?stock|diffluence}"; shift 2
 JDK="${JDK:-/usr/lib/jvm/java-25-openjdk/bin}"
 BENCH_DATA="${BENCH_DATA:-$KIT/data}"
 MC="${MC:-26.3}"
 case "$KIND" in
   stock) JAR="${STOCK_JAR:-$BENCH_DATA/jars/paper-26.3-263.jar}" ;;
-  confluence) JAR="${CONFLUENCE_JAR:-$BENCH_DATA/jars/confluence-dev.jar}" ;;
+  diffluence) JAR="${DIFFLUENCE_JAR:-$BENCH_DATA/jars/diffluence-dev.jar}" ;;
   *) echo "unknown kind $KIND"; exit 2 ;;
 esac
 JAR="$(readlink -f "$JAR")"
@@ -39,7 +39,7 @@ XMX="${XMX:-8G}"
 SERVER_CPUS="${SERVER_CPUS:-0-7,16-23}"; BOT_CPUS="${BOT_CPUS:-8-15,24-31}"
 NBOTS=0; IFS=',' read -ra parts <<< "$ROLES"; for p in "${parts[@]}"; do NBOTS=$((NBOTS + ${p#*:})); done
 [[ "${BOTS:-1}" == 0 ]] && NBOTS=0
-ROOT="${CONFLUENCE_BENCH_RUN:-$KIT/runs}"
+ROOT="${DIFFLUENCE_BENCH_RUN:-$KIT/runs}"
 RUN="$ROOT/busy/${LABEL}-$(date +%Y%m%dT%H%M%S)"
 OUT="$RUN/out"
 PORT="${PORT:-$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')}"
@@ -51,7 +51,7 @@ printf 'eula=true\n' > "$RUN/eula.txt"
 cat > "$RUN/server.properties" <<EOF
 online-mode=false
 server-port=$PORT
-level-seed=${SEED:-confluence}
+level-seed=${SEED:-diffluence}
 max-players=250
 allow-flight=true
 spawn-protection=0
@@ -60,7 +60,7 @@ simulation-distance=10
 difficulty=normal
 white-list=false
 enforce-whitelist=false
-motd=confluence benchkit
+motd=diffluence benchkit
 EOF
 if [[ -n "${PROPS:-}" ]]; then  # java.util.Properties keeps the last value of a repeated key
   tr ',' '\n' <<< "$PROPS" >> "$RUN/server.properties"
@@ -68,10 +68,10 @@ fi
 if [[ -n "${REDSTONE:-}" ]]; then
   printf 'misc:\n  redstone-implementation: %s\n' "$REDSTONE" > "$RUN/config/paper-world-defaults.yml"
 fi
-cp "$KIT/build/confluence-bench-plugin.jar" "$RUN/plugins/"
+cp "$KIT/build/diffluence-bench-plugin.jar" "$RUN/plugins/"
 if [[ -n "${PLUGINS_DIR:-}" ]]; then
   cp "$PLUGINS_DIR"/*.jar "$RUN/plugins/"
-  cp -r "$KIT/compat/plugin-config/." "$RUN/plugins/"  # same overlay for stock and confluence
+  cp -r "$KIT/compat/plugin-config/." "$RUN/plugins/"  # same overlay for stock and diffluence
 fi
 # identical posture for every config: no spark background profiler (it would overlap JFR), no bStats phone-home
 mkdir -p "$RUN/plugins/spark" "$RUN/plugins/bStats"
@@ -125,7 +125,7 @@ fi
 LCP="$KIT/build/loadgen.jar:$BENCH_DATA/cache/stock/versions/$MC/paper-$MC.jar:$(find "$BENCH_DATA/cache/stock/libraries" -name '*.jar' | sort | tr '\n' ':')"
 LPID=""
 if [[ "${BOTS:-1}" != 0 ]]; then
-  taskset -c "$BOT_CPUS" "$JDK/java" -Xmx1500M -XX:+UseParallelGC -cp "$LCP" confluence.loadgen.LoadGen \
+  taskset -c "$BOT_CPUS" "$JDK/java" -Xmx1500M -XX:+UseParallelGC -cp "$LCP" diffluence.loadgen.LoadGen \
     --port="$PORT" --roles="$ROLES" --seed="${BOT_SEED:-7}" --vd=12 --join-ms="${JOIN_MS:-150}" \
     --center="$CENTER" \
     > loadgen.log 2>&1 &

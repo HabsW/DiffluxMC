@@ -1,0 +1,54 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:22:34 +0100
+Subject: [PATCH] Difflux: only far teleports stop the world inside sub-phases
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index ec79815f96592fdb90b42267bff50ef9f92f3c80..e15ca0fde60fdf89866588ba0a9f785e90370ec6 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4618,7 +4618,7 @@ public abstract class Entity
+     }
+ 
+     public void teleportTo(final double x, final double y, final double z) {
+-        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - may cross checkerboard sub-cells
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - a far jump may land in another running sub-area
+         if (this.level() instanceof ServerLevel) {
+             this.snapTo(x, y, z, this.getYRot(), this.getXRot());
+             this.teleportPassengers();
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index bd107e61516ccbcfca4b2d4b0179048101439d42..73176e010ecd89f812d83f0549154acc6b2630e5 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -4516,7 +4516,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final TagKey<Block> avoidanceTag) {
+-        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may cross checkerboard sub-cells
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+@@ -4535,7 +4535,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition) {
+-        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may cross checkerboard sub-cells
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+diff --git a/net/minecraft/world/entity/TamableAnimal.java b/net/minecraft/world/entity/TamableAnimal.java
+index bee0740d99a4392fa964f96036e2137bd151ca3d..f2d70d911ca76177692b4df8525d242b29c46998 100644
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -276,7 +276,7 @@ public abstract class TamableAnimal extends Animal implements OwnableEntity {
+     }
+ 
+     private boolean maybeTeleportTo(final int x, final int y, final int z) {
+-        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner
++        if (difflux.Islands.mustStopChecker() && difflux.Islands.farMove(this.getX(), this.getZ(), x, z)) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner
+         if (!this.canTeleportTo(new BlockPos(x, y, z))) {
+             return false;
+         }

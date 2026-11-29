@@ -22,8 +22,8 @@ import java.util.Set;
 public final class JfrSummary {
     static final String[] TRACKED = {
             "MinecraftServer.tickServer", "ServerLevel.tick", "EntityTickList.forEach", "ServerChunkCache.tickChunks",
-            "NaturalSpawner.createState", "NaturalSpawner.confluenceCreateState", "ChunkMap.collectSpawningChunks",
-            "ChunkMap.newTrackerTick", "ChunkMap.confluenceParallelTrackerTick", "ServerWaypointManager.updateWaypoint",
+            "NaturalSpawner.createState", "NaturalSpawner.diffluenceCreateState", "ChunkMap.collectSpawningChunks",
+            "ChunkMap.newTrackerTick", "ChunkMap.diffluenceParallelTrackerTick", "ServerWaypointManager.updateWaypoint",
             "ServerWaypointManager.updatePlayer", "Entity.setPosRaw", "Level.getNoiseBiome", "BiomeManager.getBiome",
             "ServerChunkCache.getChunkAtIfLoadedImmediately", "ServerChunkCache.getChunkFallback",
             "ConcurrentChainedLong2ReferenceHashTable.getNode", "EntityGetter.getNearestPlayer", "ServerLevel.getNearestPlayer",

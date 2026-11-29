@@ -1,0 +1,80 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 04:03:25 +0100
+Subject: [PATCH] Difflux: per-thread shared entity random (Paper's is
+ thread-unsafe: duplicate UUIDs), thread-safe enchanting random, per-thread
+ navigation flag
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 15362bf537c03bad582160532edf8a3afb3869b1..e2ae7fec8102099e702fce6c21e6524e619a4462 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1063,6 +1063,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return false;
+     }
+ 
++    private boolean diffluxUpdatingNavigations() {
++        return Thread.currentThread() instanceof difflux.IslandThread t ? t.updatingNavigations : this.isUpdatingNavigations;
++    }
++
++    private void diffluxUpdatingNavigations(final boolean value) {
++        if (Thread.currentThread() instanceof difflux.IslandThread t) t.updatingNavigations = value; else this.isUpdatingNavigations = value;
++    }
++
+     private ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom diffluxSimpleRandom() {
+         return Thread.currentThread() instanceof difflux.IslandThread t ? t.simpleRandom : this.simpleRandom;
+     }
+@@ -2007,7 +2015,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public void sendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
+-        if (this.isUpdatingNavigations) {
++        if (this.diffluxUpdatingNavigations()) { // Difflux - per thread
+             String message = "recursive call to sendBlockUpdated";
+             Util.logAndPauseIfInIde("recursive call to sendBlockUpdated", new IllegalStateException("recursive call to sendBlockUpdated"));
+         }
+@@ -2039,14 +2047,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             // Paper end - catch CME see below why
+ 
+             try {
+-                this.isUpdatingNavigations = true;
++                this.diffluxUpdatingNavigations(true); // Difflux
+ 
+                 for (PathNavigation navigation : navigationsToUpdate) {
+                     if (diffluxIsland != null && diffluxIsland.deferNavigation(navigation)) continue; // Difflux - checkerboard: recompute after the colour
+                     navigation.recomputePath();
+                 }
+             } finally {
+-                this.isUpdatingNavigations = false;
++                this.diffluxUpdatingNavigations(false); // Difflux
+             }
+         }
+         } // Paper - option to disable pathfinding updates
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index feba95acef7cfd903e5ec3086b54a1a750a2fc61..ec79815f96592fdb90b42267bff50ef9f92f3c80 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -301,7 +301,8 @@ public abstract class Entity
+     public double yOld;
+     public double zOld;
+     public boolean noPhysics;
+-    protected final RandomSource random = SHARED_RANDOM; // Paper - Share random for entities to make them more random
++    protected final RandomSource random = DIFFLUX_SHARED_RANDOM; // Paper - Share random for entities to make them more random // Difflux - per island thread
++    private static final RandomSource DIFFLUX_SHARED_RANDOM = new difflux.IslandRandom(SHARED_RANDOM, true); // Difflux - Paper's shared random is not thread-safe (same sequence = duplicate UUIDs)
+     public int tickCount;
+     private int remainingFireTicks;
+     private final EntityFluidInteraction fluidInteraction = new EntityFluidInteraction(FLUIDS_WITH_CURRENT);
+diff --git a/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java b/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
+index 22b9f70f76ff8f592359e958fa439e9806a29fcc..6ee08ed72d27d1943f8abfcc35e676ca7fc9f019 100644
+--- a/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/EnchantingTableBlockEntity.java
+@@ -28,7 +28,7 @@ public class EnchantingTableBlockEntity extends BlockEntity implements Nameable
+     public float rot;
+     public float oRot;
+     public float tRot;
+-    private static final RandomSource RANDOM = RandomSource.create();
++    private static final RandomSource RANDOM = RandomSource.createThreadSafe(); // Difflux - enchanting tables tick on several island threads
+     private @Nullable Component name;
+ 
+     public EnchantingTableBlockEntity(final BlockPos worldPosition, final BlockState blockState) {

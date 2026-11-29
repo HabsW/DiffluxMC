@@ -1,0 +1,43 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:40:32 +0100
+Subject: [PATCH] Difflux: checkerboard block entities; beacon/conduit/bell
+ effects stop the world inside sub-phases
+
+
+diff --git a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+index 43baa8b632d01ab1ceb6cc6967aaa0b8f95450ac..77f41a3c82a87c87f2226f8e05730481242c8a71 100644
+--- a/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BeaconBlockEntity.java
+@@ -328,6 +328,7 @@ public class BeaconBlockEntity extends BlockEntity implements MenuProvider, Name
+         final @Nullable Holder<MobEffect> secondaryPower
+         , final BeaconBlockEntity entity // Paper - pass beacon block entity
+     ) {
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, levels, primaryPower, secondaryPower, entity)); return; } // Difflux - reaches 50+ blocks
+         if (!level.isClientSide() && primaryPower != null) {
+             double range = computeBeaconRange(levels); // Paper - diff out applyEffects logic components - see below
+             int baseAmp = computeEffectAmplifier(levels, primaryPower, secondaryPower); // Paper - diff out applyEffects logic components - see below
+diff --git a/net/minecraft/world/level/block/entity/BellBlockEntity.java b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+index d6e8e13a0f3c883bfbc930faa113b59cfc8c442b..0456bc8dd6245066bb2de8ba51d1412777f76499 100644
+--- a/net/minecraft/world/level/block/entity/BellBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BellBlockEntity.java
+@@ -137,6 +137,7 @@ public class BellBlockEntity extends BlockEntity {
+     }
+ 
+     private static void makeRaidersGlow(final Level level, final BlockPos blockPos, final List<LivingEntity> nearbyEntities) {
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> makeRaidersGlow(level, blockPos, nearbyEntities)); return; } // Difflux - raiders up to 48 blocks away
+         // Paper start - call bell resonate event and bell reveal raider event
+         final List<org.bukkit.entity.LivingEntity> inRangeRaiders = nearbyEntities.stream().filter(e -> isRaiderWithinRange(blockPos, e)).map(e -> (org.bukkit.entity.LivingEntity) e.getBukkitEntity()).toList();
+         org.bukkit.craftbukkit.event.CraftEventFactory.handleBellResonateEvent(level, blockPos, inRangeRaiders).forEach(e -> glow(e, blockPos));
+diff --git a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+index 189dc349bbd84059a7c3a56a072c959f40cdc7da..f803af33560efc65a0705082177842a430a03f5d 100644
+--- a/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/ConduitBlockEntity.java
+@@ -174,6 +174,7 @@ public class ConduitBlockEntity extends BlockEntity {
+     }
+ 
+     private static void applyEffects(Level level, BlockPos worldPosition, int effectRange) { // i = effect range in blocks
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> applyEffects(level, worldPosition, effectRange)); return; } // Difflux - reaches up to 96 blocks
+         // CraftBukkit end
+         int x = worldPosition.getX();
+         int y = worldPosition.getY();

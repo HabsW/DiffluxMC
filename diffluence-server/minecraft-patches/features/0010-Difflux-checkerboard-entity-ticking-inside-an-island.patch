@@ -1,0 +1,311 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:24:17 +0100
+Subject: [PATCH] Difflux: checkerboard entity ticking inside an island
+
+Entities of one island tick as a 2x2 checkerboard of 4x4-chunk sub-cells
+(colours one after another, same-colour sub-cells in parallel). Random
+teleports, pet teleports and teleportTo stop the world inside a sub-phase;
+raids are synchronized, stats set synchronized, advancement award/revoke
+stop the world.
+
+diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
+index df4f74ccedd50fe50c857128d1cf73b92a64cda1..62add5e6ddeeda76d3a4d36af329c05dc5568e8a 100644
+--- a/net/minecraft/server/PlayerAdvancements.java
++++ b/net/minecraft/server/PlayerAdvancements.java
+@@ -167,6 +167,7 @@ public class PlayerAdvancements {
+     }
+ 
+     public boolean award(final AdvancementHolder holder, final String criterion) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.award(holder, criterion)); // Difflux - per-player state touched from several islands
+         boolean result = false;
+         AdvancementProgress progress = this.getOrStartProgress(holder);
+         boolean wasDone = progress.isDone();
+@@ -208,6 +209,7 @@ public class PlayerAdvancements {
+     }
+ 
+     public boolean revoke(final AdvancementHolder advancement, final String criterion) {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(() -> this.revoke(advancement, criterion)); // Difflux
+         boolean result = false;
+         AdvancementProgress progress = this.getOrStartProgress(advancement);
+         boolean wasDone = progress.isDone();
+diff --git a/net/minecraft/stats/ServerStatsCounter.java b/net/minecraft/stats/ServerStatsCounter.java
+index f5beb001b938072e78c0ead7e0ad0499784ed1cf..814b7a036e4ca8dd84afe48cf1cc5f0ffedb5258 100644
+--- a/net/minecraft/stats/ServerStatsCounter.java
++++ b/net/minecraft/stats/ServerStatsCounter.java
+@@ -102,7 +102,7 @@ public class ServerStatsCounter extends StatsCounter {
+     }
+ 
+     @Override
+-    public void setValue(final Player player, final Stat<?> stat, final int count) {
++    public synchronized void setValue(final Player player, final Stat<?> stat, final int count) { // Difflux - islands award stats concurrently
+         if (org.spigotmc.SpigotConfig.disableStatSaving) return; // Spigot
+         if (stat.getType() == Stats.CUSTOM && stat.getValue() instanceof final net.minecraft.resources.Identifier key && org.spigotmc.SpigotConfig.forcedStats.get(key) != null) return; // Paper - disable saving forced stats
+         super.setValue(player, stat, count);
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 209a18aa2c13c5b06ee6871c82d823644671edda..feba95acef7cfd903e5ec3086b54a1a750a2fc61 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4617,6 +4617,7 @@ public abstract class Entity
+     }
+ 
+     public void teleportTo(final double x, final double y, final double z) {
++        if (difflux.Islands.mustStopChecker()) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z)); return; } // Difflux - may cross checkerboard sub-cells
+         if (this.level() instanceof ServerLevel) {
+             this.snapTo(x, y, z, this.getYRot(), this.getXRot());
+             this.teleportPassengers();
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 0aabee33497faf8179bfa0f79a52e017ccd2eb5c..bd107e61516ccbcfca4b2d4b0179048101439d42 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -4516,6 +4516,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final TagKey<Block> avoidanceTag) {
++        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, avoidanceTag, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+@@ -4534,6 +4535,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+ 
+     public boolean randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition) {
++        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition)); // Difflux - may cross checkerboard sub-cells
+         // Paper start - teleport cause API
+         return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN).isSuccess();
+     }
+diff --git a/net/minecraft/world/entity/TamableAnimal.java b/net/minecraft/world/entity/TamableAnimal.java
+index 8881d76b5346baf5f14926696e93e07dc0889a24..bee0740d99a4392fa964f96036e2137bd151ca3d 100644
+--- a/net/minecraft/world/entity/TamableAnimal.java
++++ b/net/minecraft/world/entity/TamableAnimal.java
+@@ -276,6 +276,7 @@ public abstract class TamableAnimal extends Animal implements OwnableEntity {
+     }
+ 
+     private boolean maybeTeleportTo(final int x, final int y, final int z) {
++        if (difflux.Islands.mustStopChecker()) return difflux.Islands.stopTheWorld(() -> this.maybeTeleportTo(x, y, z)); // Difflux - pets jump to their owner
+         if (!this.canTeleportTo(new BlockPos(x, y, z))) {
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/raid/Raid.java b/net/minecraft/world/entity/raid/Raid.java
+index 16d789ffce1f645505f51a1e61944cd2bc0672c5..8068ac8957b2f11a7eb75b31d8aa860721b6d0b5 100644
+--- a/net/minecraft/world/entity/raid/Raid.java
++++ b/net/minecraft/world/entity/raid/Raid.java
+@@ -173,41 +173,41 @@ public class Raid {
+         this.persistentDataContainer = persistentDataContainer.orElseGet(() -> new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(PDC_TYPE_REGISTRY)); // Paper - add persistent data container
+     }
+ 
+-    public boolean isOver() {
++    public synchronized boolean isOver() {
+         return this.isVictory() || this.isLoss();
+     }
+ 
+-    public boolean isBetweenWaves() {
++    public synchronized boolean isBetweenWaves() {
+         return this.hasFirstWaveSpawned() && this.getTotalRaidersAlive() == 0 && this.raidCooldownTicks > 0;
+     }
+ 
+-    public boolean hasFirstWaveSpawned() {
++    public synchronized boolean hasFirstWaveSpawned() {
+         return this.groupsSpawned > 0;
+     }
+ 
+-    public boolean isStopped() {
++    public synchronized boolean isStopped() {
+         return this.status == Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public boolean isVictory() {
++    public synchronized boolean isVictory() {
+         return this.status == Raid.RaidStatus.VICTORY;
+     }
+ 
+-    public boolean isLoss() {
++    public synchronized boolean isLoss() {
+         return this.status == Raid.RaidStatus.LOSS;
+     }
+ 
+     // CraftBukkit start
+-    public boolean isInProgress() {
++    public synchronized boolean isInProgress() {
+         return this.status == RaidStatus.ONGOING;
+     }
+     // CraftBukkit end
+ 
+-    public float getTotalHealth() {
++    public synchronized float getTotalHealth() {
+         return this.totalHealth;
+     }
+ 
+-    public Set<Raider> getAllRaiders() {
++    public synchronized Set<Raider> getAllRaiders() {
+         Set<Raider> raiders = Sets.newHashSet();
+ 
+         for (Set<Raider> raiderSet : this.groupRaiderMap.values()) {
+@@ -217,11 +217,11 @@ public class Raid {
+         return raiders;
+     }
+ 
+-    public boolean isStarted() {
++    public synchronized boolean isStarted() {
+         return this.started;
+     }
+ 
+-    public int getGroupsSpawned() {
++    public synchronized int getGroupsSpawned() {
+         return this.groupsSpawned;
+     }
+ 
+@@ -249,19 +249,19 @@ public class Raid {
+         }
+     }
+ 
+-    public int getMaxRaidOmenLevel() {
++    public synchronized int getMaxRaidOmenLevel() {
+         return 5;
+     }
+ 
+-    public int getRaidOmenLevel() {
++    public synchronized int getRaidOmenLevel() {
+         return this.raidOmenLevel;
+     }
+ 
+-    public void setRaidOmenLevel(final int raidOmenLevel) {
++    public synchronized void setRaidOmenLevel(final int raidOmenLevel) {
+         this.raidOmenLevel = raidOmenLevel;
+     }
+ 
+-    public boolean absorbRaidOmen(final ServerPlayer player) {
++    public synchronized boolean absorbRaidOmen(final ServerPlayer player) {
+         MobEffectInstance effect = player.getEffect(MobEffects.RAID_OMEN);
+         if (effect == null) {
+             return false;
+@@ -277,13 +277,13 @@ public class Raid {
+         return true;
+     }
+ 
+-    public void stop() {
++    public synchronized void stop() {
+         this.active = false;
+         this.raidEvent.removeAllPlayers();
+         this.status = Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public void tick(final ServerLevel level) {
++    public synchronized void tick(final ServerLevel level) {
+         if (!this.isStopped()) {
+             if (this.status == Raid.RaidStatus.ONGOING) {
+                 boolean oldActive = this.active;
+@@ -598,7 +598,7 @@ public class Raid {
+         org.bukkit.craftbukkit.event.CraftEventFactory.callRaidSpawnWaveEvent(level, this, java.util.Objects.requireNonNull(this.getLeader(groupNumber)), this.groupRaiderMap.get(groupNumber)); // CraftBukkit
+     }
+ 
+-    public void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) {
++    public synchronized void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) {
+         boolean added = this.addWaveMob(level, groupNumber, raider);
+         if (added) {
+             raider.setCurrentRaid(this);
+@@ -615,11 +615,11 @@ public class Raid {
+         }
+     }
+ 
+-    public void updateBossbar() {
++    public synchronized void updateBossbar() {
+         this.raidEvent.setProgress(Mth.clamp(this.getHealthOfLivingRaiders() / this.totalHealth, 0.0F, 1.0F));
+     }
+ 
+-    public float getHealthOfLivingRaiders() {
++    public synchronized float getHealthOfLivingRaiders() {
+         float health = 0.0F;
+ 
+         for (Set<Raider> raiders : this.groupRaiderMap.values()) {
+@@ -635,11 +635,11 @@ public class Raid {
+         return this.raidCooldownTicks == 0 && (this.groupsSpawned < this.numGroups || this.shouldSpawnBonusGroup()) && this.getTotalRaidersAlive() == 0;
+     }
+ 
+-    public int getTotalRaidersAlive() {
++    public synchronized int getTotalRaidersAlive() {
+         return this.groupRaiderMap.values().stream().mapToInt(Set::size).sum();
+     }
+ 
+-    public void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) {
++    public synchronized void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) {
+         Set<Raider> raiders = this.groupRaiderMap.get(raider.getWave());
+         if (raiders != null) {
+             boolean couldRemove = raiders.remove(raider);
+@@ -686,7 +686,7 @@ public class Raid {
+         return getOminousBannerTemplate(patternGetter).create();
+     }
+ 
+-    public @Nullable Raider getLeader(final int wave) {
++    public synchronized @Nullable Raider getLeader(final int wave) {
+         return this.groupToLeaderMap.get(wave);
+     }
+ 
+@@ -724,7 +724,7 @@ public class Raid {
+         return this.addWaveMob(level, wave, raider, true);
+     }
+ 
+-    public boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) {
++    public synchronized boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) {
+         this.groupRaiderMap.computeIfAbsent(wave, v -> Sets.newHashSet());
+         Set<Raider> raiders = this.groupRaiderMap.get(wave);
+         Raider existingCopy = null;
+@@ -751,17 +751,17 @@ public class Raid {
+         return true;
+     }
+ 
+-    public void setLeader(final int wave, final Raider raider) {
++    public synchronized void setLeader(final int wave, final Raider raider) {
+         this.groupToLeaderMap.put(wave, raider);
+         raider.setItemSlot(EquipmentSlot.HEAD, getOminousBannerInstance(raider.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
+         raider.setDropChance(EquipmentSlot.HEAD, 2.0F);
+     }
+ 
+-    public void removeLeader(final int wave) {
++    public synchronized void removeLeader(final int wave) {
+         this.groupToLeaderMap.remove(wave);
+     }
+ 
+-    public BlockPos getCenter() {
++    public synchronized BlockPos getCenter() {
+         return this.center;
+     }
+ 
+@@ -808,11 +808,11 @@ public class Raid {
+         return bonusSpawns > 0 ? random.nextInt(bonusSpawns + 1) : 0;
+     }
+ 
+-    public boolean isActive() {
++    public synchronized boolean isActive() {
+         return this.active;
+     }
+ 
+-    public int getNumGroups(final Difficulty difficulty) {
++    public synchronized int getNumGroups(final Difficulty difficulty) {
+         return switch (difficulty) {
+             case PEACEFUL -> 0;
+             case EASY -> 3;
+@@ -821,7 +821,7 @@ public class Raid {
+         };
+     }
+ 
+-    public float getEnchantOdds() {
++    public synchronized float getEnchantOdds() {
+         int raidOmenLvl = this.getRaidOmenLevel();
+         if (raidOmenLvl == 2) {
+             return 0.1F;
+@@ -834,12 +834,12 @@ public class Raid {
+         }
+     }
+ 
+-    public void addHeroOfTheVillage(final Entity killer) {
++    public synchronized void addHeroOfTheVillage(final Entity killer) {
+         this.heroesOfTheVillage.add(killer.getUUID());
+     }
+ 
+     // CraftBukkit start - a method to get all raiders
+-    public java.util.Collection<Raider> getRaiders() {
++    public synchronized java.util.Collection<Raider> getRaiders() {
+         return this.groupRaiderMap.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
+     }
+     // CraftBukkit end

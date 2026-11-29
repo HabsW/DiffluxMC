@@ -1,0 +1,40 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Fri, 27 Nov 2026 04:48:14 +0100
+Subject: [PATCH] Diffluence branding: Paper-compatible brand, version message
+ without PaperMC update lookups
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/PaperVersionFetcher.java b/src/main/java/com/destroystokyo/paper/PaperVersionFetcher.java
+index ba32d58c33c65b1384baa7616da64f7a4a1f0d1d..4be8afe2f41a2c8693fae1cf128948ac591acd78 100644
+--- a/src/main/java/com/destroystokyo/paper/PaperVersionFetcher.java
++++ b/src/main/java/com/destroystokyo/paper/PaperVersionFetcher.java
+@@ -53,6 +53,7 @@ public class PaperVersionFetcher implements VersionFetcher {
+ 
+     @Override
+     public Component getVersionMessage() {
++        if (true) return text(diffluence.DiffluenceVersion.describe() + ". Update checks are disabled.", color(0x3FA7D6)); // Diffluence - no PaperMC update lookups for a fork build
+         final Component updateMessage;
+         if (BUILD_INFO.buildNumber().isEmpty() && BUILD_INFO.gitCommit().isEmpty()) {
+             updateMessage = text("You are running a development version without access to version information", color(0xFF5300));
+@@ -65,6 +66,7 @@ public class PaperVersionFetcher implements VersionFetcher {
+     }
+ 
+     public static void getUpdateStatusStartupMessage() {
++        if (true) { COMPONENT_LOGGER.info(text(diffluence.DiffluenceVersion.describe())); return; } // Diffluence - no PaperMC update lookups for a fork build
+         int distance = DISTANCE_ERROR;
+ 
+         final OptionalInt buildNumber = BUILD_INFO.buildNumber();
+diff --git a/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java b/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
+index 74ffdc823e66fc5ec027c4b7c462382bcbfe2be2..1ecddefb064ba36e261ee9d3bf492be5f23787d3 100644
+--- a/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
++++ b/src/main/java/io/papermc/paper/ServerBuildInfoImpl.java
+@@ -61,7 +61,7 @@ public record ServerBuildInfoImpl(
+ 
+     @Override
+     public boolean isBrandCompatible(final @NotNull Key brandId) {
+-        return brandId.equals(this.brandId);
++        return brandId.equals(this.brandId) || brandId.equals(BRAND_PAPER_ID); // Diffluence - Paper-compatible fork
+     }
+ 
+     @Override

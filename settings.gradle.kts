@@ -12,11 +12,11 @@ plugins {
 }
 
 if (!file(".git").exists()) {
-    error("Confluence must be built from a git clone (paperweight requirement).")
+    error("Diffluence must be built from a git clone (paperweight requirement).")
 }
 
-rootProject.name = "confluence"
-for (name in listOf("confluence-api", "confluence-server", "confluence-checkstyle")) {
+rootProject.name = "diffluence"
+for (name in listOf("diffluence-api", "diffluence-server", "diffluence-checkstyle")) {
     val projName = name.lowercase(Locale.ENGLISH)
     include(projName)
     findProject(":$projName")!!.projectDir = file(name)

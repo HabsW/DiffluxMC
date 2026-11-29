@@ -1,0 +1,38 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Sat, 28 Nov 2026 03:59:04 +0100
+Subject: [PATCH] Difflux: ticket processing stops the world; untracked
+ waypoints skip the stop
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 4b9b5b4cb02f28978a907cc8dc5ea612e7f077bf..79f52a26bbe8b56b6eea412b1d23511ed9fe106d 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1482,6 +1482,7 @@ public final class ChunkHolderManager {
+     }
+ 
+     public boolean processTicketUpdates() {
++        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(this::processTicketUpdates); // Difflux - full-status changes edit world-wide chunk lists
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 9bffa865a2901ee8fe0e3879364e197da6f105d3..437a45abaaeeeca2a31b6b05ce7f75d2964dc399 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -220,7 +220,13 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
+-        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.untrackWaypoint(waypoint)); return; } // Difflux - Locator Bar state is world-wide
++        if (difflux.Islands.mustStop()) { // Difflux - Locator Bar state is world-wide; it only changes under a stop, so reading it here is safe
++            if (DIFFLUENCE_FAST && !this.waypoints.contains(waypoint) && this.diffluenceCols.get(waypoint) == null && !this.diffluenceUntrackedSources.contains(waypoint)) {
++                return; // never tracked (every living entity calls this on removal)
++            }
++            difflux.Islands.stopTheWorldRun(() -> this.untrackWaypoint(waypoint));
++            return;
++        }
+         // Diffluence start - F1
+         if (DIFFLUENCE_FAST) {
+             final java.util.HashMap<ServerPlayer, WaypointTransmitter.Connection> col = this.diffluenceCols.get(waypoint);
