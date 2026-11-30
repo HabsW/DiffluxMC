@@ -39,6 +39,9 @@ public final class IslandThread extends TickThread {
     public boolean updatingNavigations;
     /** Thread-local inverse of {@code RedStoneWireBlock.shouldSignal}. */
     public boolean wireNoSignal;
+    /** Checkerboard sub-area of the item being ticked (see {@link Reach}); subShift -1 = none. */
+    long subKey;
+    int subShift = -1;
 
     IslandThread(final Runnable body, final String name) {
         super(body, name);

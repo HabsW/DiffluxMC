@@ -1,0 +1,48 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Mon, 30 Nov 2026 21:55:11 +0100
+Subject: [PATCH] Difflux: plugin mob goals stop the world
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+index bc832d6d477069bb349a427866d1678855fe928e..d5066cef2005d43d6154e95f2f10c732b9366c67 100644
+--- a/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
++++ b/src/main/java/com/destroystokyo/paper/entity/ai/PaperCustomGoal.java
+@@ -15,30 +15,37 @@ public class PaperCustomGoal<T extends Mob> extends net.minecraft.world.entity.a
+         this.setFlags(MobGoalHelper.paperToVanilla(handle.getTypes()));
+     }
+ 
++    // Difflux start - plugin goals run with every other island stopped unless their plugin is island-safe
+     @Override
+     public boolean canUse() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldActivate);
+         return handle.shouldActivate();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) return difflux.Islands.stopTheWorld(this.handle::shouldStayActive);
+         return handle.shouldStayActive();
+     }
+ 
+     @Override
+     public void start() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::start); return; }
+         handle.start();
+     }
+ 
+     @Override
+     public void stop() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::stop); return; }
+         handle.stop();
+     }
+ 
+     @Override
+     public void tick() {
++        if (difflux.PluginSafety.mustStopFor(this.handle)) { difflux.Islands.stopTheWorldRun(this.handle::tick); return; }
+         handle.tick();
+     }
++    // Difflux end
+ 
+     public Goal<T> getHandle() {
+         return handle;

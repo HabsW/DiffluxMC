@@ -71,6 +71,30 @@ setup, roughly an old 8-core server CPU. Shorter runs (600 + 1200 ticks).
 | spread-30 | 161.6 ms, 6.2 TPS | 48.3 ms, 20.0 TPS |
 | busy-100 | 264.0 ms, 3.8 TPS | 85.0 ms, 11.7 TPS |
 
+### busy-100 with 12 plugins (0.2.2, 2 runs each)
+
+The same 100 players with LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect, ViaVersion, Chunky,
+PlaceholderAPI, Multiverse-Core, GriefPrevention, DecentHolograms and TAB installed, default configs. None of them
+is island-safe, so every event they listen to pauses the other islands. Same PC, 6 GB heap, 1,200 warmup and
+2,400 measured ticks, measured on 2026-11-30 (a later session than the tables above).
+
+| | Paper | Difflux 0.2.2 |
+|---|---|---|
+| Mean tick | 65.3 ms, 15.3 TPS | 25.3 ms, 20.0 TPS |
+| p99 | 81.2 ms | 34.3 ms |
+| Process CPU | 1.56 cores | 2.06 cores |
+
+The plugins paused the islands about 2,000 times per tick (without plugins: about 4). Difflux without the plugins
+ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
+more frequent events, or a bigger plugin set, cost more.
+
+### 0.2.2 vs 0.2.1 (2 runs each, same session)
+
+| | 0.2.1 | 0.2.2 |
+|---|---|---|
+| busy-100 | 18.5 ms | 19.1 ms |
+| 200 players far apart | 21.9 ms | 21.6 ms |
+
 ### Checks
 
 - No errors or exceptions in any server log (26 runs).

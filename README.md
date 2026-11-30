@@ -12,7 +12,7 @@ stay, so normal plugins keep working, and farms and redstone were tested against
 
 ## Download
 
-**[Download difflux-26.3-0.2.1.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.1/difflux-26.3-0.2.1.jar)**
+**[Download difflux-26.3-0.2.2.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.2/difflux-26.3-0.2.2.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
@@ -28,7 +28,7 @@ areas got about half of Paper's spawns.
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.1.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.2.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
@@ -75,8 +75,14 @@ Plugins work without changes. Their event listeners run while the other islands 
 world like on Paper. A plugin that listens to very frequent events (block physics, entity moves, hopper moves)
 makes Difflux slower while it's installed, but still correct.
 
-Plugin authors can get full speed by adding `difflux-island-safe: true` to `plugin.yml`. Plugins with
-`folia-supported: true` already count. See [docs/DIFFLUX-PLUGINS.md](docs/DIFFLUX-PLUGINS.md).
+With 100 players and 12 common plugins (LuckPerms, EssentialsX, WorldEdit, WorldGuard, CoreProtect and others),
+Difflux ran 25.3 ms per tick and Paper 65.3 ms (15.3 TPS). Without the plugins Difflux ran 19.1 ms. Details in
+[docs/DIFFLUX-BENCHMARKS.md](docs/DIFFLUX-BENCHMARKS.md).
+
+Plugin authors can get full speed by adding `difflux-island-safe: true` to `plugin.yml`. See
+[docs/DIFFLUX-PLUGINS.md](docs/DIFFLUX-PLUGINS.md).
+
+Not supported: plugins that inject their own ticking or mob AI into Minecraft's internals (NMS).
 
 ## Differences from Paper
 
@@ -112,6 +118,7 @@ JVM flags, all optional:
 | `-Ddifflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.islandSafePlugins=A,B` | | treat these plugins as island-safe |
 | `-Ddifflux.islandUnsafePlugins=C` | | treat these plugins as not island-safe |
+| `-Ddifflux.trustFoliaPlugins=true` | off | treat plugins with `folia-supported: true` as island-safe |
 
 All flags are in [docs/DIFFLUX.md](docs/DIFFLUX.md).
 
@@ -130,7 +137,7 @@ The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
 
 - Real players and long uptimes (days, not hours; memory checked over 15 minutes so far)
 - More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
-- Big plugin setups, and how much listener-heavy plugins slow it down
+- Plugin setups bigger than the 12 plugins tested so far, and real players with them
 - Player handling on several cores (about 14% of the tick is still single-threaded)
 - 16+ core CPUs and real low-end hardware instead of the emulated weak CPU
 

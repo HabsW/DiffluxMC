@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.2.2 (Paper 26.3 build 263)
+
+- Island code that would reach more than 64 blocks past its island now pauses the other islands first: long
+  entity searches and paths (for example mobs with a raised follow range), big explosions, piston chains that
+  leave the island, far teleports and very fast entities, lightning rods, structure searches, conduits and
+  beacons with a large range, the dragon's gateway. Before, these could touch another island while it ticked
+- Custom mob goals from plugins (Paper's MobGoals API) run with the other islands paused unless the plugin is
+  island-safe
+- `folia-supported: true` no longer makes a plugin island-safe on its own, since such plugins find no Folia
+  classes and may use code written for one thread. `-Ddifflux.trustFoliaPlugins=true` restores the old behaviour
+- `-Ddifflux.checkReach=true` logs any island code that reaches past these limits (for testing)
+- Same speed as 0.2.1 (busy-100 19.1 vs 18.5 ms, 200 players far apart 21.6 vs 21.9 ms). With 12 common
+  plugins and 100 players: 25.3 ms, Paper 65.3 ms
+
 ## 0.2.1 (Paper 26.3 build 263)
 
 - Fixed a memory leak: every area of the world kept the mobs of the last tick it was active in, so memory grew

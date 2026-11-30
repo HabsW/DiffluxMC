@@ -16,9 +16,16 @@ further split into a checkerboard of sub-areas (32 or 64 blocks) that tick in pa
 Natural spawning there searches for spawn spots on several cores, then spawns the mobs in Paper's order,
 because nearby chunks share the mob cap.
 
-Whatever reaches further than that (teleports, portals, command blocks, chunk loads, Locator Bar, raids'
-reveal bells, beacons) briefly pauses all other islands and then runs alone, as on Paper. So does every plugin
-event listener, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
+Each island may read and change the world up to 64 blocks past its own area, so two islands never touch the
+same chunk. Inside a checkerboard the limits are smaller (a sub-area reads up to 48 or 16 blocks past itself and
+changes things up to 16 blocks past it). Whatever reaches further briefly pauses all other islands and then runs
+alone, as on Paper: teleports, portals, command blocks, chunk loads, the Locator Bar, raid bells, beacons and
+conduits, long entity searches and paths (for example a mob with a raised follow range), big explosions, piston
+chains that leave the island, lightning rods and structure searches. So does every plugin event listener and
+custom mob goal, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
+
+`-Ddifflux.checkReach=true` logs every block, entity or chunk access that leaves these limits without a pause.
+It is slow and meant for testing.
 
 The main thread still runs player actions, commands, scheduler tasks, chunk loading, entity tracking, weather
 and time, between island phases.
@@ -34,6 +41,8 @@ and time, between island phases.
 | `difflux.islandCellShift` | `3` | island grid cell = 2^n chunks (8 chunks = 128 blocks) |
 | `difflux.checkerMinChunks` / `MinEntities` / `MinBlockEntities` | 64 / 256 / 512 | when an island is big enough to split |
 | `difflux.islandSafePlugins` / `islandUnsafePlugins` | – | override a plugin's island-safe flag |
+| `difflux.trustFoliaPlugins` | `false` | `true` = plugins with `folia-supported: true` count as island-safe |
+| `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
 | `difflux.profileStw` | `false` | print the top sources of world pauses at shutdown |
 
 Islands need Paper's default redstone implementation (`redstone-implementation: VANILLA`); with Eigencraft or
@@ -71,6 +80,11 @@ Difflux is not 1:1 Paper. What can differ:
   farm vs Paper 222-244. 0.2.0 gave 102 (spawns were tried in checkerboard order).
 - **Memory** (0.2.1, 100 players exploring, live heap after full GC 3 and 12 minutes in): +96 MB, Paper +108 MB.
   0.2.0 grew by 619 MB.
+- **Reach** (0.2.2, `-Ddifflux.checkReach=true`): 100 players around one town, 200 players on bases 2,048 blocks
+  apart, 100 players on bases only 256 blocks apart, a natural world, the 12-plugin set, the redstone test and the
+  mob farm: no access past the limits and no errors. With every mob's follow range set to 2,048 the long searches
+  and paths paused the other islands (about 2,700 and 800 times) and nothing reached past the limits. Redstone:
+  217 counters equal to Paper except loose items; mob farm 223 natural spawns, Paper 232 in the same session.
 - Benchmarks ([DIFFLUX-BENCHMARKS.md](DIFFLUX-BENCHMARKS.md), 16 hardware threads, 3 paired reps): 100 players
   around one town −69 % mean / −65 % p99 tick vs Paper; 30 players on far-apart bases −75 % / −75 %; no tick
   over 50 ms in either. Paper's tick stays flat from 1 to 8 cores, Difflux's falls from 34.6 to 8.6 ms.

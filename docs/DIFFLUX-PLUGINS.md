@@ -12,6 +12,7 @@ Bukkit API stay. This page says what that means for plugins and how to get full 
 | Async tasks | Unchanged. World access from async tasks is unsafe on Difflux exactly as on Paper. |
 | Commands | Unchanged: they run on the main thread. |
 | Folia schedulers (`getRegionScheduler`, `getEntityScheduler`, ...) | Work, as on Paper (tasks run on the main thread). |
+| Custom mob goals (Paper's `MobGoals` API) | Run with every island paused, like listeners. |
 
 The cost: each listener call made from island code pauses the other islands for a moment (typically 20–80 µs).
 A plugin that listens to very frequent events (`BlockPhysicsEvent`, `EntityMoveEvent`, `InventoryMoveItemEvent`,
@@ -23,10 +24,12 @@ installed. It is still correct.
 Add one line to `plugin.yml` (or `paper-plugin.yml`):
 
 ```yaml
-difflux-island-safe: true   # or: folia-supported: true
+difflux-island-safe: true
 ```
 
-Plugins written for Folia already qualify: `folia-supported: true` is honoured.
+`folia-supported: true` alone does not count. Difflux has no Folia classes, so a plugin that checks for Folia
+finds Paper and may use code written for one thread. A server owner who knows a Folia plugin is fine can add
+`-Ddifflux.trustFoliaPlugins=true` (all such plugins) or `-Ddifflux.islandSafePlugins=Name` (one plugin).
 
 Then your listeners run directly on the island thread, in parallel with other islands. You promise:
 
@@ -39,6 +42,8 @@ Then your listeners run directly on the island thread, in parallel with other is
    same tick's end or the next tick, with the whole world available.
 3. **No blocking waits** on the main thread from a listener (`Future.get()` on a main-thread task deadlocks
    while islands run).
+4. **The thread is not Paper's "Server thread".** `Bukkit.isPrimaryThread()` is true, but a plugin that stored
+   the main `Thread` at startup and compares against it, or keeps state in `ThreadLocal`s, sees a different thread.
 
 The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Name2` and
 `-Ddifflux.islandUnsafePlugins=Name3`.
@@ -53,6 +58,12 @@ The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Nam
 - Inside one very busy island, Difflux additionally splits chunk ticks and entity ticks into a checkerboard of
   sub-areas. While that runs, **every** listener (island-safe or not) is called with the world paused, so you never
   see two threads inside one island.
+
+## Not supported
+
+Plugins that change how the server ticks through its internals (NMS): custom entity classes or AI injected
+into Minecraft's own code, or extra ticking hooked into the world. That code runs on island threads without a
+pause and was written for one thread. Keep such plugins on Paper or Diffluence.
 
 ## Behaviour differences you might notice
 
