@@ -11,9 +11,10 @@ water and lava, crop and random ticks, mob spawning, pistons and note blocks, mo
 block entities) into islands: areas at least 128 blocks apart from each other. Islands of all worlds (Overworld,
 Nether, End) tick at the same time on separate cores. Inside one island everything runs in vanilla order.
 
-Inside a big, busy island (a crowded town, a big farm area), spawning, random ticks, entities and block
-entities are further split into a checkerboard of sub-areas (32 or 64 blocks) that tick in parallel, one colour
-at a time.
+Inside a big, busy island (a crowded town, a big farm area), random ticks, entities and block entities are
+further split into a checkerboard of sub-areas (32 or 64 blocks) that tick in parallel, one colour at a time.
+Natural spawning there searches for spawn spots on several cores, then spawns the mobs in Paper's order,
+because nearby chunks share the mob cap.
 
 Whatever reaches further than that (teleports, portals, command blocks, chunk loads, Locator Bar, raids'
 reveal bells, beacons) briefly pauses all other islands and then runs alone, as on Paper. So does every plugin
@@ -66,6 +67,10 @@ Difflux is not 1:1 Paper. What can differ:
   (12 spawners) produced 92/97 mobs on Paper and 91/96 on Difflux; an iron-farm trigger (three villagers in boats
   that slept recently, a zombie in a boat in view) spawned its first golem at the same tick on both (tick 101 or 201,
   the villagers' 100-tick panic check), 2–4 golems per run, and the golems killed 50–71 mobs per run on both.
+- **Mob farm in a busy area** (0.2.1, superflat, a player next to a mob farm): 244 and 223 (223 in performance mode) natural spawns at the
+  farm vs Paper 222-244. 0.2.0 gave 102 (spawns were tried in checkerboard order).
+- **Memory** (0.2.1, 100 players exploring, live heap after full GC 3 and 12 minutes in): +96 MB, Paper +108 MB.
+  0.2.0 grew by 619 MB.
 - Benchmarks ([DIFFLUX-BENCHMARKS.md](DIFFLUX-BENCHMARKS.md), 16 hardware threads, 3 paired reps): 100 players
   around one town −69 % mean / −65 % p99 tick vs Paper; 30 players on far-apart bases −75 % / −75 %; no tick
   over 50 ms in either. Paper's tick stays flat from 1 to 8 cores, Difflux's falls from 34.6 to 8.6 ms.

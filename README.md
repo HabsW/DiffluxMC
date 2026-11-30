@@ -12,11 +12,14 @@ stay, so normal plugins keep working, and farms and redstone were tested against
 
 ## Download
 
-**[Download difflux-26.3-0.2.0.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.0/difflux-26.3-0.2.0.jar)**
+**[Download difflux-26.3-0.2.1.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.1/difflux-26.3-0.2.1.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
+
+If you run 0.1.0 or 0.2.0, update: both slowly use up memory while players explore, and mob farms in busy
+areas got about half of Paper's spawns.
 
 ## Install
 
@@ -25,7 +28,7 @@ This is an early version. Back up your worlds and try it on a test copy first.
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.0.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.1.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
@@ -88,8 +91,8 @@ Plugin authors can get full speed by adding `difflux-island-safe: true` to `plug
 
 **Difflux** (this one)
 - Uses many cores: 69-75% shorter ticks than Paper in the tests above
-- Farms tested against Paper: redstone, hoppers, pistons and water identical in exact tests, mob farms and
-  iron farms within run-to-run noise
+- Farms tested against Paper: redstone, hoppers, pistons and water identical in exact tests, mob farms
+  (since 0.2.1) and iron farms within run-to-run noise
 - Plugins keep working, island-safe plugins run in parallel
 - Newer and less tested, not exactly Paper
 
@@ -125,7 +128,7 @@ The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
 
 ## What to test next
 
-- Real players and long uptimes (days, not hours)
+- Real players and long uptimes (days, not hours; memory checked over 15 minutes so far)
 - More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
 - Big plugin setups, and how much listener-heavy plugins slow it down
 - Player handling on several cores (about 14% of the tick is still single-threaded)

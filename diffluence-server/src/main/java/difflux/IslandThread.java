@@ -23,6 +23,10 @@ public final class IslandThread extends TickThread {
     public final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(
             net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
 
+    /** Spawn dry pass and replay: per-attempt random (null = the thread's normal random). */
+    RandomSource randomOverride;
+    final ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom spawnRandom = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(0L);
+
     private final IdentityHashMap<Level, CollectingNeighborUpdater> updaters = new IdentityHashMap<>();
 
     /** Thread-local {@code CraftEventFactory.sourceBlockOverride}. */

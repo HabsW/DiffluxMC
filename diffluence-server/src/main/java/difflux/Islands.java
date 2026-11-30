@@ -367,6 +367,7 @@ public final class Islands {
 
     /** One level's partitioned tick, between {@link #prepare} and {@link #finish}. */
     public static final class Prepared {
+        Cell[] cells; // this tick's cells: their island references are dropped in finish()
         final ServerLevel level;
         final ArrayList<Island> islands;
         final boolean tickBlockEntities;
@@ -464,7 +465,30 @@ public final class Islands {
             final ServerChunkCache source = level.getChunkSource();
             final int speed = plan.tickSpeed;
             if (is.checkerAllowed && HELPERS > 0 && is.spawnChunks.size() + is.randomChunks.size() >= CHECKER_MIN_CHUNKS) {
-                checkerboard(is, is.spawnChunks, c -> source.diffluxTickSpawningChunk(c, plan));
+                // Spawn attempts share the per-player mob cap, so their order matters: Paper serves the chunks in list
+                // order. The search for a spot runs on the helpers (read only), the spawns themselves in list order.
+                final ArrayList<LevelChunk> sc = is.spawnChunks;
+                if (CHECKER_SPAWN) {
+                    checkerboard(is, sc, c -> source.diffluxTickSpawningChunk(c, plan));
+                } else if (SPLIT_SPAWN && net.minecraft.world.level.NaturalSpawner.diffluxCanSplit(level)) {
+                    final int n = sc.size();
+                    final int[] found = new int[n];
+                    final long tickSeed = level.getRandom().nextLong();
+                    flatFor(is, n, 32, (from, to) -> {
+                        for (int i = from; i < to; ++i) {
+                            found[i] = source.diffluxSpawnDry(sc.get(i), plan, tickSeed);
+                        }
+                    });
+                    for (int i = 0; i < n; ++i) {
+                        safepoint();
+                        source.diffluxSpawnReplay(sc.get(i), plan, found[i], tickSeed);
+                    }
+                } else {
+                    for (int i = 0, n = sc.size(); i < n; ++i) {
+                        safepoint();
+                        source.diffluxTickSpawningChunk(sc.get(i), plan);
+                    }
+                }
                 checkerboard(is, is.randomChunks, c -> level.tickChunk(c, speed));
             } else {
                 final ArrayList<LevelChunk> sc = is.spawnChunks;
@@ -527,6 +551,8 @@ public final class Islands {
      */
     public static final int HELPERS = Math.max(0, Integer.getInteger("difflux.helperThreads", THREADS));
     static final int CHECKER_MIN_CHUNKS = Integer.getInteger("difflux.checkerMinChunks", 64);
+    static final boolean CHECKER_SPAWN = Boolean.getBoolean("difflux.checkerSpawn");
+    static final boolean SPLIT_SPAWN = !"false".equals(System.getProperty("difflux.splitSpawn"));
     public static long checkerPhases;
 
     @FunctionalInterface
@@ -659,6 +685,49 @@ public final class Islands {
                 }
             }
         }
+        if (sp.failure != null) {
+            if (sp.failure instanceof RuntimeException re) {
+                throw re;
+            }
+            if (sp.failure instanceof Error er) {
+                throw er;
+            }
+            throw new RuntimeException(sp.failure);
+        }
+    }
+
+    /** Read-only work over [0, n) inside an island phase, on the helper threads and the caller. */
+    static void flatFor(final Island is, final int n, final int grain, final diffluence.Workers.RangeBody body) {
+        final int chunks = Math.max(1, Math.min(HELPERS + 1, (n + grain - 1) / Math.max(1, grain)));
+        if (chunks <= 1 || HELPERS == 0) {
+            body.run(0, n);
+            return;
+        }
+        ensureHelpers();
+        final int step = (n + chunks - 1) / chunks;
+        final ArrayList<ArrayList<int[]>> ranges = new ArrayList<>(chunks);
+        for (int s = 0; s < n; s += step) {
+            final ArrayList<int[]> one = new ArrayList<>(1);
+            one.add(new int[]{s, Math.min(n, s + step)});
+            ranges.add(one);
+        }
+        final SubPhase<int[]> sp = new SubPhase<>(is, ranges, r -> body.run(r[0], r[1]));
+        for (int h = 0, m = Math.min(HELPERS, ranges.size() - 1); h < m; ++h) {
+            helperQueue.offer(sp);
+        }
+        sp.work();
+        // wait without counting as running, so a stop-the-world can proceed meanwhile
+        leave();
+        synchronized (sp) {
+            while (sp.done < ranges.size()) {
+                try {
+                    sp.wait();
+                } catch (final InterruptedException ignored) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+        }
+        enter();
         if (sp.failure != null) {
             if (sp.failure instanceof RuntimeException re) {
                 throw re;
@@ -1064,6 +1133,7 @@ public final class Islands {
         partitionNanos += System.nanoTime() - p0;
         final Prepared prepared = new Prepared(level, islands, tickBlockEntities);
         prepared.removedSerial = removedSerial;
+        prepared.cells = active.toArray(new Cell[0]);
         return prepared;
     }
 
@@ -1131,6 +1201,11 @@ public final class Islands {
     /** After {@link #runPrepared}: replays the level's deferred bookkeeping in island order; rethrows failures. */
     public static void finish(final Prepared p) {
         final ServerLevel level = p.level;
+        // the cell grid outlives the tick: without this a cell kept the island (and every mob in it) of the last tick it
+        // was active in, so memory grew while players explored
+        for (final Cell c : p.cells) {
+            c.island = null;
+        }
         final ArrayList<Island> islands = p.islands;
         Throwable failure = null;
         final ArrayList<BlockEventData> requeue = new ArrayList<>();

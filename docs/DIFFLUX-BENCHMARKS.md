@@ -8,7 +8,7 @@
 - Host: Ryzen 9 9950X3D, CachyOS, JDK 25, Aikar's G1 flags with 8 GB heap for every server. The server had
   the V-cache CCD (cpus 0-7,16-23) to itself, the bots and the desktop were on the other CCD.
 - Warmup 1800 ticks after all players joined, then 4000 measured ticks.
-- Jars: official Paper 26.3-263, Diffluence 1.0.0, Difflux 0.1.0 with default settings
+- Jars: official Paper 26.3-263, a Diffluence 1.0.0 release candidate, Difflux 0.1.0 with default settings
   (7 island threads and 7 helper threads on 16 hardware threads).
 
 ## Workloads

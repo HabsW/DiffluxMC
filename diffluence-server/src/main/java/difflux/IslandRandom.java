@@ -24,8 +24,40 @@ public final class IslandRandom implements RandomSource {
         this.entityShared = entityShared;
     }
 
+    private static RandomSource mainOverride;
+    private static Thread mainOverrideThread;
+    private static ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom mainSpawnRandom;
+
     private RandomSource cur() {
-        return Thread.currentThread() instanceof IslandThread t ? t.random : this.base;
+        if (Thread.currentThread() instanceof IslandThread t) {
+            final RandomSource o = t.randomOverride;
+            return o != null ? o : t.random;
+        }
+        final RandomSource o = mainOverride;
+        return o != null && Thread.currentThread() == mainOverrideThread ? o : this.base;
+    }
+
+    /** Until {@link #endOverride()}, the level random of this thread is a fresh random with this seed. */
+    public static void beginOverride(final long seed) {
+        if (Thread.currentThread() instanceof IslandThread t) {
+            t.spawnRandom.setSeed(seed);
+            t.randomOverride = t.spawnRandom;
+        } else {
+            if (mainSpawnRandom == null) {
+                mainSpawnRandom = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(0L);
+            }
+            mainSpawnRandom.setSeed(seed);
+            mainOverrideThread = Thread.currentThread();
+            mainOverride = mainSpawnRandom;
+        }
+    }
+
+    public static void endOverride() {
+        if (Thread.currentThread() instanceof IslandThread t) {
+            t.randomOverride = null;
+        } else {
+            mainOverride = null;
+        }
     }
 
     @Override

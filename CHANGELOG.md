@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 (Paper 26.3 build 263)
+
+- Fixed a memory leak: every area of the world kept the mobs of the last tick it was active in, so memory grew
+  while players explored (with 100 players about 70 MB per minute)
+- Fixed mob farms in busy areas: spawns were tried in a different order than on Paper and the farm got about
+  half of Paper's natural spawns. Spawn spots are still searched on several cores, but mobs spawn in Paper's order
+- Same speed as 0.2.0
+
 ## 0.2.0 (Paper 26.3 build 263)
 
 - Modes: normal (unchanged), balanced and performance, set in `difflux.yml`, every setting overridable
