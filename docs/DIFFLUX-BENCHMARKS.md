@@ -88,6 +88,33 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.4 vs 0.2.3 (same session, 2 runs each, 2026-12-01)
+
+| | 0.2.3 | 0.2.4 |
+|---|---|---|
+| busy-100 | 19.9 ms (19.2-20.6) | 19.0 ms (18.9-19.2) |
+| 200 players far apart | 24.0 ms (23.8-24.1) | 22.4 ms (22.2-22.6) |
+| 10 players, 2 weak cores | 24.9 ms (23.4-26.3) | 18.3 ms (18.3-18.3) |
+
+The weak-core test uses the low2 setup from Diffract's benchmarks (2 slow cores, 2 GB). 0.2.3 started no island
+thread there (half the CPU threads minus 1), so everything ran on the main thread. 0.2.4 starts 1 and splits the busy
+town over both cores.
+
+30 minutes of busy-100 on 0.2.4: no errors, 19.7 ms, live memory 2.2 GB after the first minutes and 2.3 GB at the end.
+
+busy-100 with 40 plugins (the 12 above plus BlueMap, DiscordSRV, Geyser, Skript, FancyNpcs, FancyHolograms,
+SkinsRestorer, Simple Voice Chat, Multiverse-Inventories, ViaBackwards, ViaRewind, PacketEvents, LifeStealZ,
+VeinMiner, InvSee++, TabTPS and 12 smaller ones), 2,400 measured ticks:
+
+| | Paper 273 | Difflux 0.2.4 |
+|---|---|---|
+| Mean tick | 120.5 ms, 8.3 TPS | 52.4 ms, 19.1 TPS |
+| p99 | 140.9 ms | 65.7 ms |
+| Process CPU | 1.58 cores | 3.26 cores |
+
+All 40 loaded and logged the same errors as on Paper (2 lines about missing config). WorldGuard and
+Multiverse-Core caused almost all pauses (about 2,000 each per tick). 0.2.3 ran the same set at 51.8 ms (1 run).
+
 ### 0.2.3 vs 0.2.2 (same session; busy-100 2 runs each, far apart 3)
 
 | | 0.2.2 | 0.2.3 |

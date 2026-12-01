@@ -24,8 +24,15 @@ conduits, long entity searches and paths (for example a mob with a raised follow
 chains that leave the island, lightning rods and structure searches. So does every plugin event listener and
 custom mob goal, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
 
-`-Ddifflux.checkReach=true` logs every block, entity or chunk access that leaves these limits without a pause.
+A block written or an entity added past the limit runs with the other islands paused too, and the place is logged
+once ("write past the island's limit"): that means a long reach that isn't guarded where it starts. Reads past the
+limit are only checked with `-Ddifflux.checkReach=true`, which logs every block, entity or chunk access that leaves these limits without a pause.
 It is slow and meant for testing.
+
+A pause can't deadlock on a lock: a thread blocked on a lock that the pausing thread holds (or a thread waiting for
+its own pause) counts as paused. If an island fails, the others stop at their next safe point and the server crashes
+with the error, as Paper does. The server log at shutdown names the plugins whose listeners paused the world most
+(`pausesByPlugin=`).
 
 The main thread still runs player actions, commands, scheduler tasks, chunk loading, entity tracking, weather
 and time, between island phases.
@@ -36,8 +43,8 @@ and time, between island phases.
 |---|---|---|
 | `difflux.mode` | `normal` | mode, see [DIFFLUX-MODES.md](DIFFLUX-MODES.md); every mode setting can be set as `difflux.<setting>` |
 | `difflux.islands` | `true` | `false` = no island threads (Diffluence behaviour; a mode still applies) |
-| `difflux.islandThreads` | CPU threads/2 - 1 (max 15) | island threads besides the main thread |
-| `difflux.helperThreads` | = islandThreads | threads for checkerboard sub-areas |
+| `difflux.islandThreads` | CPU cores - 1 (max 15) | island threads besides the main thread. Cores are counted on Linux; elsewhere half the CPU threads |
+| `difflux.helperThreads` | = islandThreads | threads for checkerboard sub-areas. Island and helper threads together never use more than CPU threads - 1 (and at least islandThreads + 1) at once |
 | `difflux.jointWorlds` | `true` | tick the islands of all worlds together |
 | `difflux.islandCellShift` | `3` | island grid cell = 2^n chunks (8 chunks = 128 blocks), 3 to 8 |
 | `difflux.checkerMinChunks` / `MinEntities` / `MinBlockEntities` | 64 / 256 / 512 | when an island is big enough to split |
@@ -46,7 +53,7 @@ and time, between island phases.
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
 | `difflux.profileStw` | `false` | print the top sources of world pauses at shutdown |
 | `difflux.splitSpawn` | `true` | search spawn spots of a crowded island on several cores |
-| `difflux.stwSpinNanos` | 50000 | how long a thread spins before it sleeps while waiting for a pause |
+| `difflux.stwSpinNanos` | 50000 | longest spin of a thread waiting for a pause; parked threads spin about as long as recent pauses lasted. `0` = never spin (CPU-limited hosts) |
 | `diffluence.disable` | `false` | `true` = all Diffluence and Difflux changes off |
 | `diffluence.verify` | `false` | check Diffluence's shortcuts against the vanilla code at run time (slow) |
 | `diffluence.workers` | min(8, threads/2) | Diffluence worker threads |
@@ -61,8 +68,8 @@ Difflux is not 1:1 Paper. What can differ:
 - Order of things between far-apart places in the same tick.
 - Tracker registration and Paper's `EntityAdd/RemoveFromWorldEvent` of entities spawned or removed during the
   island phase happen at its end, in the order they happened. The entities themselves tick when they would on Paper.
-- Raids and the dragon fight run before block ticks. Phantoms, patrols, cats, wandering traders and sieges spawn
-  after the island phase, so they start ticking the next tick.
+- Raids, the dragon fight and the custom spawners (phantoms, patrols, cats, wandering traders, sieges) run before
+  block ticks instead of between them and the entities. What they spawn ticks the same tick, as in vanilla.
 - Scheduled block ticks are collected after the chunk loading updates of the tick.
 - The whole-world mob cap is counted before redstone and fluid ticks (per-player caps are exact).
 - The order in which loot tables draw from their random sequences depends on which island gets there first.
@@ -72,7 +79,12 @@ Difflux is not 1:1 Paper. What can differ:
 - **Exact timing** (0.2.3, `benchkit/specs/timing-parity.sh`): pistons from repeaters with every delay, sticky
   pistons with pulses of 1 to 5 ticks, observers, dust cut by a landing block at six offsets, TNT, falling sand and
   dispensers at five sites, every block and entity written down each tick for 120 ticks: 11,590 lines, all equal to
-  Paper. 0.2.2 and older differ in 2,320 of them (pistons, TNT and falling blocks one tick late).
+  Paper. 0.2.2 and older differ in 2,320 of them (pistons, TNT and falling blocks one tick late). 0.2.4 vs Paper
+  build 273: all equal.
+- **Plugins that are not island-safe** (0.2.4, `benchkit/probe`): 100 players, one island-safe plugin that fires its
+  own event while holding a lock, one normal plugin that listens to it and to statistic changes and adds an NMS goal
+  to every mob. 88,011 events and 573 statistic events in 1,800 ticks, the plugin's goal never ran on two threads at
+  once, no hang. 0.2.3 froze on the same test.
 - **Redstone, hopper and fluid counts:** clocks, hopper loops with comparators, observer/piston clocks,
   dropper lines and a water channel at six sites, 2,822 ticks: all 190 counters (every redstone power change by
   block type and level, hopper item moves, piston pushes, water flow events, chest contents) are identical to
@@ -97,6 +109,9 @@ Difflux is not 1:1 Paper. What can differ:
   mob farm: no access past the limits and no errors. With every mob's follow range set to 2,048 the long searches
   and paths paused the other islands (about 2,700 and 800 times) and nothing reached past the limits. Redstone:
   217 counters equal to Paper except loose items; mob farm 223 natural spawns, Paper 232 in the same session.
+  0.2.4: the same set with no access past the limits, no write that needed a pause, no errors.
+- **Mob farm** (0.2.4 vs Paper build 273, 4 runs each): 170-201 natural spawns, Paper 165-212. Paper 273 gives
+  fewer than 263 on this farm on its own.
 - Benchmarks ([DIFFLUX-BENCHMARKS.md](DIFFLUX-BENCHMARKS.md), 16 hardware threads, 3 paired reps): 100 players
   around one town −69 % mean / −65 % p99 tick vs Paper; 30 players on far-apart bases −75 % / −75 %; no tick
   over 50 ms in either. Paper's tick stays flat from 1 to 8 cores, Difflux's falls from 34.6 to 8.6 ms.

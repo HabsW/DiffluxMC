@@ -278,10 +278,10 @@ index 477b5964b603a5a7249137068986ce02c2063210..c3bb32484fda116cd5b5292d70bead4e
              }
          }
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e24b2b68c 100644
+index a059bbfac17fc46d970476b2f9a397ea48a782d2..ea27041266719563973428dafa60e85b375af20b 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -970,6 +970,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -972,6 +972,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      // Difflux start - island ticking
      public int diffluxIslandRecheck;
      public int diffluxLastIslands = 2;
@@ -289,7 +289,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
      public final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<difflux.Islands.Cell> diffluxCells = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
      public int diffluxStamp;
  
-@@ -1063,6 +1064,39 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1065,6 +1066,39 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          return false;
      }
  
@@ -329,7 +329,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
      private boolean diffluxUpdatingNavigations() {
          return Thread.currentThread() instanceof difflux.IslandThread t ? t.updatingNavigations : this.isUpdatingNavigations;
      }
-@@ -1319,6 +1353,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1321,6 +1355,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
  
      public boolean isHandlingTick() {
@@ -338,7 +338,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
          return this.handlingTick;
      }
  
-@@ -2033,36 +2069,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2035,36 +2071,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          VoxelShape oldShape = old.getCollisionShape(this, pos);
          VoxelShape newShape = current.getCollisionShape(this, pos);
          if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
@@ -377,7 +377,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
          }
          } // Paper - option to disable pathfinding updates
      }
-@@ -2880,17 +2889,28 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2856,17 +2865,28 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
      // Diffluence end - F1
  
@@ -408,7 +408,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
                  // Paper start - Remove stale POIs
                  if (oldType.isEmpty() && this.getPoiManager().exists(immutable, _ -> true)) {
                      this.getPoiManager().remove(immutable);
-@@ -3302,7 +3322,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3278,7 +3298,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          return this.getGameRules().get(GameRules.SPAWNER_BLOCKS_WORK);
      }
  
@@ -417,7 +417,7 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
          @Override
          public void onCreated(final Entity entity) {
              if (entity instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
-@@ -3326,6 +3346,21 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3302,6 +3322,21 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              ServerLevel.this.entityTickList.add(entity);
          }
  
@@ -440,10 +440,10 @@ index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e
          public void onTickingEnd(final Entity entity) {
              ServerLevel.this.entityTickList.remove(entity);
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index f2265eddb0166e1bcea46b411a9a2fc56b160143..754039fc5e34f674680eb15b0a7e3d89a69ebd69 100644
+index 0967cb38b7adb1f97ba85438c57240d0a761e525..a75515d82f880ae454a21ebe313ae734e82bb9a2 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -2312,12 +2312,14 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2316,12 +2316,14 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      }
  
      public void teleportTo(final double x, final double y, final double z, final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {

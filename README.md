@@ -5,20 +5,21 @@ at the same time, so the server uses more of your CPU instead of one core. Paper
 stay, so normal plugins keep working, and farms and redstone timing were tested against Paper.
 
 - Minecraft: Java Edition 26.3
-- Based on: Paper 26.3 build 263 + [Diffluence](https://github.com/HabsW/DiffluenceMC)
+- Based on: Paper 26.3 build 273 + [Diffluence](https://github.com/HabsW/DiffluenceMC)
 - Java: 25
 - Plugins: Bukkit, Spigot and Paper plugins (it's server software, no mod loader needed)
 - Best on CPUs with 4 or more cores
 
 ## Download
 
-**[Download difflux-26.3-0.2.3.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.3/difflux-26.3-0.2.3.jar)**
+**[Download difflux-26.3-0.2.4.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.4/difflux-26.3-0.2.4.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-Update from any older version. Before 0.2.3 pistons, TNT and falling blocks were one tick late compared to Paper
+Update from any older version. Before 0.2.4 a plugin listening to statistic changes could freeze the server.
+Before 0.2.3 pistons, TNT and falling blocks were one tick late compared to Paper
 (short pulses into sticky pistons could end differently). Before 0.2.2 code could reach into an area that was
 ticking on another core. Before 0.2.1 memory grew while players explored and mob farms in busy areas were halved.
 
@@ -29,7 +30,7 @@ ticking on another core. Before 0.2.1 memory grew while players explored and mob
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.3.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.4.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
@@ -83,7 +84,8 @@ Difflux ran 25.3 ms per tick and Paper 65.3 ms (15.3 TPS). Without the plugins D
 Plugin authors can get full speed by adding `difflux-island-safe: true` to `plugin.yml`. See
 [docs/DIFFLUX-PLUGINS.md](docs/DIFFLUX-PLUGINS.md).
 
-Not supported: plugins that inject their own ticking or mob AI into Minecraft's internals (NMS).
+Custom entities, goals and brain behaviours that plugins add through Minecraft's internals (NMS) run with the other
+islands paused. Not supported: plugins that replace how the world ticks (their own tick loops through NMS).
 
 ## Differences from Paper
 
@@ -115,7 +117,7 @@ JVM flags, all optional:
 |---|---|---|
 | `-Ddifflux.mode=balanced` | normal | mode (or set it in `difflux.yml`) |
 | `-Ddifflux.islands=false` | on | no island threads (Diffluence; a mode still applies) |
-| `-Ddifflux.islandThreads=N` | CPU threads/2 - 1, max 15 | island threads besides the main thread |
+| `-Ddifflux.islandThreads=N` | CPU cores - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.islandSafePlugins=A,B` | | treat these plugins as island-safe |
 | `-Ddifflux.islandUnsafePlugins=C` | | treat these plugins as not island-safe |
 | `-Ddifflux.trustFoliaPlugins=true` | off | treat plugins with `folia-supported: true` as island-safe |
@@ -137,7 +139,7 @@ The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
 
 - Real players and long uptimes (days, not hours; memory checked over 30 minutes so far)
 - More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
-- Plugin setups bigger than the 12 plugins tested so far, and real players with them
+- Real players with big plugin setups (40 plugins tested with bots so far)
 - Player handling on several cores (about 14% of the tick is still single-threaded)
 - 16+ core CPUs and real low-end hardware instead of the emulated weak CPU
 

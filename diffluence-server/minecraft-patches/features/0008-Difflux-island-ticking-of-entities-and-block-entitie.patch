@@ -345,7 +345,7 @@ index 5867c54d5d263e52d8d73112ebdc8ca6a572ebee..4073c334e1227e4331661196866dba3a
              this.chunkMap.move(player);
              if (player.isReceivingWaypoints()) {
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef6423beaf91e 100644
+index dcda4e8129d91e26159f89e43dd1272a5c1ff94d..ffa395a1e48fe70d51a2db2642af1a2a4e3a9879 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -354,6 +354,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -356,7 +356,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
          ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
      }
  
-@@ -890,6 +891,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -892,6 +893,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              }
  
              io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
@@ -364,7 +364,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
              this.entityTickList
                  .forEach(
                      entity -> {
-@@ -921,6 +923,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -923,6 +925,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              this.tickBlockEntities();
              profiler.pop();
              } // Paper - option to disable ticking
@@ -372,7 +372,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
              this.spigotConfig.currentPrimedTnt = 0; // Spigot
          }
  
-@@ -940,6 +943,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -942,6 +945,31 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          this.chunkSource.randomState().garbageCollect();
      }
  
@@ -404,7 +404,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
      @Override
      public boolean shouldTickBlocksAt(final long chunkPos) {
          // Paper start - rewrite chunk system
-@@ -1871,8 +1899,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1873,8 +1901,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
              List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
  
@@ -415,7 +415,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
                  PathNavigation pathNavigation = navigatingMob.getNavigation();
                  if (pathNavigation.shouldRecomputePath(pos)) {
                      navigationsToUpdate.add(pathNavigation);
-@@ -1915,26 +1944,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1917,26 +1946,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      @Override
      public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
          if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
@@ -446,7 +446,7 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
      }
  
      @Override
-@@ -2048,6 +2077,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2050,6 +2079,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
@@ -455,10 +455,10 @@ index 463b00b63abf83f8e8ffd58e42d02eb4c0091877..4a7debbdbceeaedb60438773ce6ef642
      }
  
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 1137be30f125cb79f05f3e5c104cdf8cca979ff1..f2265eddb0166e1bcea46b411a9a2fc56b160143 100644
+index 3858cc2c5a6af580696525b0d4d57afbd7c31daf..0967cb38b7adb1f97ba85438c57240d0a761e525 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -1533,6 +1533,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -1537,6 +1537,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
  
      @Override
      public @Nullable ServerPlayer teleport(TeleportTransition transition) { // Paper - make non-final
@@ -466,7 +466,7 @@ index 1137be30f125cb79f05f3e5c104cdf8cca979ff1..f2265eddb0166e1bcea46b411a9a2fc5
          if (this.isSleeping()) return null; // CraftBukkit - SPIGOT-3154
          if (this.isRemoved()) {
              return null;
-@@ -2332,6 +2333,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2336,6 +2337,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
          final boolean resetCamera
          , final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause // CraftBukkit
      ) {

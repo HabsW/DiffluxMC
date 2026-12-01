@@ -10,10 +10,10 @@ vanilla fallback). ServerWaypointManager keeps HashBasedTable's per-receiver
 order with a direct column index instead of Guava view scans.
 
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 78a90480c02a09c63b745c3dd0c9159509532193..463b00b63abf83f8e8ffd58e42d02eb4c0091877 100644
+index 032af705f18c72daa94d6b9afd6bce991d0aa090..dcda4e8129d91e26159f89e43dd1272a5c1ff94d 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -2652,6 +2652,65 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2628,6 +2628,65 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          return this.players;
      }
  
@@ -79,7 +79,7 @@ index 78a90480c02a09c63b745c3dd0c9159509532193..463b00b63abf83f8e8ffd58e42d02eb4
      @Override
      public void updatePOIOnBlockStateChange(final BlockPos pos, final BlockState oldState, final BlockState newState) {
          Optional<Holder<PoiType>> oldType = PoiTypes.forState(oldState);
-@@ -3114,6 +3173,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3090,6 +3149,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              // ServerLevel.this.getChunkSource().addEntity(entity); // Paper - ignore and warn about illegal addEntity calls instead of crashing server; moved down below valid=true
              if (entity instanceof ServerPlayer player) {
                  ServerLevel.this.players.add(player);
@@ -87,7 +87,7 @@ index 78a90480c02a09c63b745c3dd0c9159509532193..463b00b63abf83f8e8ffd58e42d02eb4
                  if (player.isReceivingWaypoints()) {
                      ServerLevel.this.getWaypointManager().addPlayer(player);
                  }
-@@ -3191,6 +3251,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -3159,6 +3219,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              ServerLevel.this.getChunkSource().removeEntity(entity);
              if (entity instanceof ServerPlayer player) {
                  ServerLevel.this.players.remove(player);

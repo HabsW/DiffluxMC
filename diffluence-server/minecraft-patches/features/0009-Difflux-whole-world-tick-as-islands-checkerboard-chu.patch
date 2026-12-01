@@ -27,10 +27,10 @@ index 04593896b7c54d63fa4f97f58010aabce58dee1d..93c5d5228febacfb946e3767d3d5b41b
                  Level level = source.level();
                  BlockPos target = source.pos().relative(source.state().getValue(DispenserBlock.FACING));
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index f7483844aaec32706a234886d9af8ff4371ee25a..0fa2d980a14e6833aecbd44e0d4dda7779066a15 100644
+index d16e8e0924d72c16a393dde10b7ae2b972e24c44..8cafcc7d9150ee24b1c43d27d4a41ed8db756aba 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1746,6 +1746,56 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1748,6 +1748,56 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
  
      public final io.papermc.paper.threadedregions.EntityScheduler.EntitySchedulerTickList entitySchedulerTickList = new io.papermc.paper.threadedregions.EntityScheduler.EntitySchedulerTickList(); // Paper - optimise Folia entity scheduler
  
@@ -87,7 +87,7 @@ index f7483844aaec32706a234886d9af8ff4371ee25a..0fa2d980a14e6833aecbd44e0d4dda77
      protected void tickChildren(final BooleanSupplier haveTime) {
          ProfilerFiller profiler = Profiler.get();
          this.getPlayerList().getPlayers().forEach(playerx -> playerx.connection.suspendFlushing());
-@@ -1796,6 +1846,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1798,6 +1848,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
          this.updateEffectiveRespawnData();
  
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
@@ -247,10 +247,10 @@ index 4073c334e1227e4331661196866dba3abf39eba2..0bfc8172c0448ab97cee27e9d8b82f0b
          ChunkPos chunkPos = chunk.getPos();
          chunk.incrementInhabitedTime();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3afb3869b1 100644
+index ffa395a1e48fe70d51a2db2642af1a2a4e3a9879..6a2b098757a36b784bbe51b62508962e9ef461b3 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -803,6 +803,23 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -805,6 +805,23 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
  
      public void tick(final BooleanSupplier haveTime) {
@@ -274,7 +274,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
          ProfilerFiller profiler = Profiler.get();
          this.handlingTick = true;
          this.environmentAttributes().invalidateTickCache();
-@@ -849,6 +866,10 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -851,6 +868,10 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              this.tickTime();
          }
  
@@ -285,7 +285,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
          profiler.push("tickPending");
          if (!this.isDebug() && runs) {
              long tick = this.getGameTime();
-@@ -891,7 +912,6 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -893,7 +914,6 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              }
  
              io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
@@ -293,7 +293,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
              this.entityTickList
                  .forEach(
                      entity -> {
-@@ -923,10 +943,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -925,10 +945,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              this.tickBlockEntities();
              profiler.pop();
              } // Paper - option to disable ticking
@@ -309,7 +309,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
          profiler.push("entityManagement");
          // Paper - rewrite chunk system
          profiler.pop();
-@@ -945,6 +969,103 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -947,6 +971,103 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      // Difflux start - island ticking
      public int diffluxIslandRecheck;
@@ -413,7 +413,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
  
      public void diffluxForEachTickingEntity(final java.util.function.Consumer<Entity> output) {
          this.entityTickList.forEach(output);
-@@ -1003,7 +1124,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1005,7 +1126,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      private void optimiseRandomTick(final LevelChunk chunk, final int tickSpeed) {
          final LevelChunkSection[] sections = chunk.getSections();
          final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((ServerLevel)(Object)this);
@@ -422,7 +422,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
          final boolean doubleTickFluids = !ca.spottedleaf.moonrise.common.PlatformHooks.get().configFixMC224294();
  
          final ChunkPos cpos = chunk.getPos();
-@@ -1050,7 +1171,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1052,7 +1173,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      // Paper end - optimise random ticking
  
      public void tickChunk(final LevelChunk chunk, final int tickSpeed) {
@@ -431,7 +431,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
          ChunkPos chunkPos = chunk.getPos();
          int minX = chunkPos.getMinBlockX();
          int minZ = chunkPos.getMinBlockZ();
-@@ -1921,6 +2042,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1923,6 +2044,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                  this.isUpdatingNavigations = true;
  
                  for (PathNavigation navigation : navigationsToUpdate) {
@@ -439,7 +439,7 @@ index 4a7debbdbceeaedb60438773ce6ef6423beaf91e..15362bf537c03bad582160532edf8a3a
                      navigation.recomputePath();
                  }
              } finally {
-@@ -2077,7 +2199,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2079,7 +2201,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {

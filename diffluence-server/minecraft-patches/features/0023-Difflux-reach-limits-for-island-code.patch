@@ -73,10 +73,10 @@ index 6c0ae32f14151c09b3aa28ac669a7e78bf3912ac..5c33f687464b2700dd7fee170d213c19
          final int minRegionX = minChunkX >> REGION_SHIFT;
          final int minRegionZ = minChunkZ >> REGION_SHIFT;
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index d2cd0d502376a99e8d3e81386856996b1c330a04..7c458458b7526143335040896e3fa9b7cadd1f13 100644
+index e631e4ac80d05e96dca47d5557612f93a914c2b0..a059bbfac17fc46d970476b2f9a397ea48a782d2 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1210,6 +1210,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1212,6 +1212,14 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          ProfilerFiller profiler = Profiler.get();
          profiler.push("thunder");
          if (!this.paperConfig().environment.disableThunder && raining && this.isThundering() && this.spigotConfig.thunderChance > 0 && this.random.nextInt(this.spigotConfig.thunderChance) == 0) { // Spigot // Paper - Option to disable thunder
@@ -91,7 +91,7 @@ index d2cd0d502376a99e8d3e81386856996b1c330a04..7c458458b7526143335040896e3fa9b7
              BlockPos pos = this.findLightningTargetAround(this.getBlockRandomPos(minX, 0, minZ, 15));
              if (this.isRainingAt(pos)) {
                  DifficultyInstance difficulty = this.getCurrentDifficultyAt(pos);
-@@ -1234,9 +1242,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1236,9 +1244,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                  }
              }
          }
@@ -102,7 +102,7 @@ index d2cd0d502376a99e8d3e81386856996b1c330a04..7c458458b7526143335040896e3fa9b7
  
      @VisibleForTesting
      public void tickPrecipitation(final BlockPos pos) {
-@@ -2686,6 +2693,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2688,6 +2695,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      public @Nullable BlockPos findNearestMapStructure(
          final HolderSet<Structure> structureTag, final BlockPos origin, final int maxSearchRadius, final boolean createReference
      ) {

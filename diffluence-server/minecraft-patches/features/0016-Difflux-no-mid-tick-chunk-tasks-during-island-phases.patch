@@ -121,10 +121,10 @@ index 5b7ed8e5067683143c99473a126e17baa531903c..783bcf5cfe28993edb867baca7af1189
              return collection.getEntitiesLimited(except, box, (List)into, (Predicate)predicate, maxCount);
          } else {
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 0fa2d980a14e6833aecbd44e0d4dda7779066a15..3a872e71cce85155c1de554dbd195ca44f9ecd26 100644
+index 8cafcc7d9150ee24b1c43d27d4a41ed8db756aba..d2da88be23a1b0f511d30721a81698b802277177 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -458,6 +458,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -459,6 +459,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
  
      @Override
      public final void moonrise$executeMidTickTasks() {
@@ -133,7 +133,7 @@ index 0fa2d980a14e6833aecbd44e0d4dda7779066a15..3a872e71cce85155c1de554dbd195ca4
          if ((startTime - this.lastMidTickExecute) <= CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME || (startTime - this.lastMidTickExecuteFailure) <= TASK_EXECUTION_FAILURE_BACKOFF) {
              // it's shown to be bad to constantly hit the queue (chunk loads slow to a crawl), even if no tasks are executed.
 diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
-index d2a379b55467af19d9c7915e6964f97ca7ea264f..38661747e289da94d7f72349eadbb39accda0349 100644
+index 1398fbba5101ee0a601a603ccd4c3e0dd4fef099..1b3052f0c677c0a0f2f7ae5152e980414e6e513d 100644
 --- a/net/minecraft/world/level/storage/SavedDataStorage.java
 +++ b/net/minecraft/world/level/storage/SavedDataStorage.java
 @@ -62,7 +62,7 @@ public class SavedDataStorage implements AutoCloseable {

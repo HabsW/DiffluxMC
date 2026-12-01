@@ -130,30 +130,51 @@ index 8be7bd19f9099a7cb09a13e892d6ebf667a8b342..477b5964b603a5a7249137068986ce02
      }
      // Diffluence end - F6
 diff --git a/net/minecraft/server/level/ServerEntity.java b/net/minecraft/server/level/ServerEntity.java
-index e46f95b19da1c14f240ec6697f22b5e220e0a835..ee1c4056135b80c1c93cbdda556686f01c914b3c 100644
+index 48eaad3bf8093d921812a126a9414b23d1fd5bf8..4679f73d9f017036d79c0335e402ae3485c3c7cd 100644
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -133,6 +133,7 @@ public class ServerEntity {
+@@ -138,12 +138,14 @@ public class ServerEntity {
                  MapId id = frame.cachedMapId; // Paper - Perf: Cache map ids on item frames
                  MapItemSavedData data = MapItem.getSavedData(id, this.level);
                  if (data != null) {
 +                    synchronized (data) { // Difflux - item frames showing one map send changes in parallel
-                     for (final net.minecraft.server.network.ServerPlayerConnection connection : this.trackedPlayers) { // Paper
-                         final ServerPlayer player = connection.getPlayer(); // Paper
-                         data.tickCarriedBy(player, itemStack, frame);
-@@ -141,6 +142,7 @@ public class ServerEntity {
-                             player.connection.send(packet);
-                         }
+                     // Paper start - Rework map holder tracking - tick the frame once, then update its viewers
+                     data.tickFrame(frame, itemStack);
+                     for (final ServerPlayer player : this.mapFrameViewers) {
+                         this.addFrameMapViewer(player, id, data);
                      }
-+                    }
+                     // Paper end - Rework map holder tracking
++                    } // Difflux
                  }
              }
  
+@@ -395,8 +397,11 @@ public class ServerEntity {
+ 
+     // Also called at every frame update, which re-adds existing viewers (no-op) and picks up map data that did not exist at pairing
+     private void addFrameMapViewer(final ServerPlayer player, final MapId mapId, final MapItemSavedData data) {
++        final Packet<?> packet;
++        synchronized (data) { // Difflux - several frames of one map, on helper threads
+         data.addFrameViewer(player, this.entity.getId());
+-        final Packet<?> packet = data.getUpdatePacket(mapId, player);
++        packet = data.getUpdatePacket(mapId, player);
++        }
+         if (packet != null) {
+             player.connection.send(packet);
+         }
+@@ -405,7 +410,7 @@ public class ServerEntity {
+     private void removeFrameMapViewer(final ServerPlayer player, final @Nullable MapId mapId) {
+         final MapItemSavedData data = mapId == null ? null : MapItem.getSavedData(mapId, this.level);
+         if (data != null) {
+-            data.removeFrameViewer(player, this.entity.getId());
++            synchronized (data) { data.removeFrameViewer(player, this.entity.getId()); } // Difflux - several frames of one map, on helper threads
+         }
+     }
+     // Paper end - Rework map holder tracking
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index e2ae7fec8102099e702fce6c21e6524e619a4462..d2cd0d502376a99e8d3e81386856996b1c330a04 100644
+index 06f8552b362159adf399855ac5d2272e429217ab..e631e4ac80d05e96dca47d5557612f93a914c2b0 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -997,7 +997,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -999,7 +999,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              if (this.dragonFight != null && runs) {
                  this.dragonFight.tick();
              }

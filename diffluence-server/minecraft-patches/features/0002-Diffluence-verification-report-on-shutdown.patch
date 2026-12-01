@@ -5,10 +5,10 @@ Subject: [PATCH] Diffluence verification report on shutdown
 
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index a8c330e21a715711ed21dd9084deea5254121b44..f7483844aaec32706a234886d9af8ff4371ee25a 100644
+index f313fcd002b6cc47a2397bf65a8ce1dfee2c41ec..d16e8e0924d72c16a393dde10b7ae2b972e24c44 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -988,6 +988,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -990,6 +990,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
      // CraftBukkit end
  
      protected void stopServer() {

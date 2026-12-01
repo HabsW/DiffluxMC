@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.4 (Paper 26.3 build 273)
+
+- Fixed a possible freeze: a plugin listening to statistic changes could stop the world while another island waited
+  for the same player's statistics (since 0.2.3)
+- A pause can no longer deadlock on a lock held by the thread that pauses the world, whatever code took the lock
+- Custom entities, goals, brain behaviours and sensors that plugins add through NMS run with the other islands paused
+- Block writes and entities added past an island's limit run with the other islands paused and are logged once
+- If an island fails, the other islands stop at their next safe point before the crash, as Paper stops at the error
+- Island threads default to CPU cores - 1 (Linux counts cores; was half the CPU threads); island and helper threads
+  share the cores and no longer use more than the machine has; waiting threads spin about as long as recent pauses
+- Phantoms, patrols, cats and traders spawn before the island phase and tick the same tick, as in vanilla
+- The shutdown log names the plugins that paused the world most
+- Paper 26.3 build 273
+- Speed in the same session: 100 players in one town 19.0 ms (0.2.3: 19.9), 200 players far apart 22.4 ms (24.0),
+  10 players on 2 weak cores 18.3 ms (24.9). 100 players with 40 plugins: 52.4 ms, Paper 120.5 ms
+
 ## 0.2.3 (Paper 26.3 build 263)
 
 - Fixed timing: pistons, TNT, falling blocks and other things created during a tick were one tick late, and short

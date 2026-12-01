@@ -13,6 +13,8 @@ Bukkit API stay. This page says what that means for plugins and how to get full 
 | Commands | Unchanged: they run on the main thread. |
 | Folia schedulers (`getRegionScheduler`, `getEntityScheduler`, ...) | Work, as on Paper (tasks run on the main thread). |
 | Custom mob goals (Paper's `MobGoals` API) | Run with every island paused, like listeners. |
+| Custom entities, goals and brain behaviours added through NMS | Classes loaded by a plugin run with every island paused. |
+| `PlayerStatisticIncrementEvent` | Like other listeners; the statistic update around it runs with the world paused. |
 
 The cost: each listener call made from island code pauses the other islands for a moment (typically 20–80 µs).
 A plugin that listens to very frequent events (`BlockPhysicsEvent`, `EntityMoveEvent`, `InventoryMoveItemEvent`,
@@ -42,7 +44,7 @@ Then your listeners run directly on the island thread, in parallel with other is
    same tick's end or the next tick, with the whole world available.
 3. **No blocking waits** on the main thread from a listener (`Future.get()` on a main-thread task deadlocks
    while islands run).
-4. **The thread is not Paper's "Server thread".** `Bukkit.isPrimaryThread()` is true, but a plugin that stored
+4. **The thread is not Paper's "Server thread"** (for every plugin, island-safe or not). `Bukkit.isPrimaryThread()` is true, but a plugin that stored
    the main `Thread` at startup and compares against it, or keeps state in `ThreadLocal`s, sees a different thread.
 
 The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Name2` and
@@ -61,9 +63,10 @@ The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Nam
 
 ## Not supported
 
-Plugins that change how the server ticks through its internals (NMS): custom entity classes or AI injected
-into Minecraft's own code, or extra ticking hooked into the world. That code runs on island threads without a
-pause and was written for one thread. Keep such plugins on Paper or Diffluence.
+Plugins that replace how the world ticks through Minecraft's internals (NMS), for example their own entity or block
+tick loops. Custom entity classes, goals, brain behaviours and sensors that plugins add through NMS are fine: Difflux
+sees that their class comes from a plugin and runs them with the other islands paused (or in parallel if the plugin
+is island-safe).
 
 ## Behaviour differences you might notice
 

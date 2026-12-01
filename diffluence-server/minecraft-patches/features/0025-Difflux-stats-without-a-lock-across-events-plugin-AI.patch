@@ -1,0 +1,192 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 14:05:53 +0100
+Subject: [PATCH] Difflux: stats without a lock across events, plugin AI
+ classes, writes past the limit, custom spawners first
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index bdcf333e970b4a3f9e0544828a0e97c5bf95e026..8981accf4caff173527ce729a1dde67b997d254b 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -406,7 +406,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+     }
+ 
+     protected boolean addEntity(final Entity entity, final boolean fromDisk, final boolean event) {
+-        difflux.Reach.entity(this.world, entity.getX(), entity.getZ()); // Difflux - -Ddifflux.checkReach
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.world, Mth.floor(entity.getX()) >> 4, Mth.floor(entity.getZ()) >> 4)) return difflux.Islands.stopTheWorld(() -> this.addEntity(entity, fromDisk, event)); // Difflux - an entity added past the island's limit
+         final BlockPos pos = entity.blockPosition();
+         final int sectionX = pos.getX() >> 4;
+         final int sectionY = Mth.clamp(pos.getY() >> 4, WorldUtil.getMinSection(this.world), WorldUtil.getMaxSection(this.world));
+diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
+index 9ef4be847fe0f9dafd0a771b57dff310f160c030..1e0ac7e413839ebddf5c807b10a21e6b298c4f7c 100644
+--- a/net/minecraft/server/level/ServerChunkCache.java
++++ b/net/minecraft/server/level/ServerChunkCache.java
+@@ -702,6 +702,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+         }
+         System.arraycopy(entityTickingChunks.getRawDataUnchecked(), 0, plan.ticking, 0, size);
+         plan.tickingCount = size;
++        if (doMobSpawning) { // Difflux - custom spawners (phantoms, patrols, cats, traders, sieges) before the island phase: their mobs tick this tick, as in vanilla
++            this.level.tickCustomSpawners(this.spawnEnemies);
++        }
+         return plan;
+     }
+ 
+@@ -729,9 +732,6 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+     /** {@link #tick} after the island phase: custom spawners, block-change broadcast, tracker, unloads. */
+     public void diffluxTickPost(final BooleanSupplier haveTime, final DiffluxChunkPlan plan) {
+         ProfilerFiller profiler = Profiler.get();
+-        if (plan.tickChunks && plan.doMobSpawning) {
+-            this.level.tickCustomSpawners(this.spawnEnemies);
+-        }
+         if (!this.level.isDebug()) {
+             this.broadcastChangedChunks(profiler);
+         }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index ea27041266719563973428dafa60e85b375af20b..11cb681f3642d56c4fc3e891435c5955c5774470 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1127,6 +1127,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                     }
+                     entity.stopRiding();
+                 }
++                if (difflux.PluginSafety.mustStopForClass(entity.getClass())) { difflux.Islands.stopTheWorldRun(() -> this.guardEntityTick(this::tickNonPassenger, entity)); return; } // Difflux - an entity class from a plugin
+                 this.guardEntityTick(this::tickNonPassenger, entity);
+             }
+         }
+@@ -1629,6 +1630,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+ 
+     private void tickPassenger(final Entity vehicle, final Entity entity, final boolean isActive) { // Paper - EAR 2
++        if (difflux.PluginSafety.mustStopForClass(entity.getClass())) { difflux.Islands.stopTheWorldRun(() -> this.tickPassenger(vehicle, entity, isActive)); return; } // Difflux - an entity class from a plugin
+         if (entity.isRemoved() || entity.getVehicle() != vehicle) {
+             entity.stopRiding();
+         } else if (entity instanceof Player || this.entityTickList.contains(entity)) {
+diff --git a/net/minecraft/stats/ServerStatsCounter.java b/net/minecraft/stats/ServerStatsCounter.java
+index 1a25a6a13602de000ab21a61a8913264305da56a..6197d6b7b52ec1ab41a5438173b4a043c750bc0b 100644
+--- a/net/minecraft/stats/ServerStatsCounter.java
++++ b/net/minecraft/stats/ServerStatsCounter.java
+@@ -101,10 +101,18 @@ public class ServerStatsCounter extends StatsCounter {
+         }
+     }
+ 
+-    // Difflux start - increment reads then writes: both under the lock
++    // Difflux start - increment reads then writes. With PlayerStatisticIncrementEvent listeners it fires the event in the
++    // middle: the whole increment then runs with the world stopped (the event would stop it anyway) and holds no lock,
++    // since stopping the world while holding this lock could wait forever for another island blocked on it
+     @Override
+-    public synchronized void increment(final Player player, final Stat<?> stat, final int count) {
+-        super.increment(player, stat, count);
++    public void increment(final Player player, final Stat<?> stat, final int count) {
++        if (difflux.Islands.mustStop() && org.bukkit.event.player.PlayerStatisticIncrementEvent.getHandlerList().getRegisteredListeners().length > 0) {
++            difflux.Islands.stopTheWorldRun(() -> super.increment(player, stat, count));
++            return;
++        }
++        synchronized (this) {
++            super.increment(player, stat, count);
++        }
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 2b22bbfac4e324969e7cff368c690ee915d33a66..6c44e6cc3fc30ceffb98cd8122f3078a3aac994c 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -83,6 +83,7 @@ public class Brain<E extends LivingEntity> {
+             Sensor<? super E> newSensor = (Sensor<? super E>)sensorType.create();
+             newSensor.randomlyDelayStart(randomSource);
+             this.sensors.put(sensorType, newSensor);
++            if (difflux.PluginSafety.isUnsafePluginClass(newSensor.getClass())) this.diffluxPlugin = true; // Difflux
+ 
+             for (MemoryModuleType<?> type : newSensor.requires()) {
+                 this.registerMemory(type);
+@@ -370,9 +371,12 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(pair.getFirst(), key -> Maps.newHashMap())
+                 .computeIfAbsent(activity, key -> Sets.newLinkedHashSet())
+                 .add(behavior);
++            if (difflux.PluginSafety.isUnsafePluginClass(behavior.getClass())) this.diffluxPlugin = true; // Difflux
+         }
+     }
+ 
++    private boolean diffluxPlugin; // Difflux - a behaviour or sensor from a plugin that isn't island-safe: the brain ticks with the world stopped
++
+     @VisibleForTesting
+     public void removeAllBehaviors() {
+         this.availableBehaviorsByPriority.clear();
+@@ -383,6 +387,7 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     public void tick(final ServerLevel level, final E body) {
++        if (this.diffluxPlugin && difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.tick(level, body)); return; } // Difflux
+         this.forgetOutdatedMemories();
+         this.tickSensors(level, body);
+         this.startEachNonRunningBehavior(level, body);
+diff --git a/net/minecraft/world/entity/ai/goal/WrappedGoal.java b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+index 0203405b8abefa82cf9cafd9bc0ab2a3ee866240..69db0c51c1d19b685e8e7dd70bd6e6a323ba6ab9 100644
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -11,6 +11,13 @@ public class WrappedGoal extends Goal {
+     public WrappedGoal(final int priority, final Goal goal) {
+         this.priority = priority;
+         this.goal = goal;
++        this.diffluxPlugin = difflux.PluginSafety.isUnsafePluginClass(goal.getClass()); // Difflux
++    }
++
++    private final boolean diffluxPlugin; // Difflux - goal class from a plugin that isn't island-safe: its calls stop the world
++
++    private boolean diffluxStop() {
++        return this.diffluxPlugin && difflux.Islands.mustStop();
+     }
+ 
+     public boolean canBeReplacedBy(final WrappedGoal goal) {
+@@ -19,11 +26,13 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public boolean canUse() {
++        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canUse); // Difflux
+         return this.goal.canUse();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
++        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canContinueToUse); // Difflux
+         return this.goal.canContinueToUse();
+     }
+ 
+@@ -36,6 +45,7 @@ public class WrappedGoal extends Goal {
+     public void start() {
+         if (!this.isRunning) {
+             this.isRunning = true;
++            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::start); else // Difflux
+             this.goal.start();
+         }
+     }
+@@ -44,6 +54,7 @@ public class WrappedGoal extends Goal {
+     public void stop() {
+         if (this.isRunning) {
+             this.isRunning = false;
++            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::stop); else // Difflux
+             this.goal.stop();
+         }
+     }
+@@ -60,6 +71,7 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public void tick() {
++        if (this.diffluxStop()) { difflux.Islands.stopTheWorldRun(this.goal::tick); return; } // Difflux
+         this.goal.tick();
+     }
+ 
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 2d37f7ee125af383bb3aaf9ae8032519efcc7cc8..6630b09544a81d1f8ae4d29f1ae71c0f18394f4d 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -372,7 +372,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+ 
+     @Override
+     public @Nullable BlockState setBlockState(final BlockPos pos, final BlockState state, final @Block.UpdateFlags int flags) {
+-        difflux.Reach.writeChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopWrite(this.level, this.locX, this.locZ)) return difflux.Islands.stopTheWorld(() -> this.setBlockState(pos, state, flags)); // Difflux - a write past the island's limit - -Ddifflux.checkReach
+         int y = pos.getY();
+         LevelChunkSection section = this.getSection(this.getSectionIndex(y));
+         boolean wasEmpty = section.hasOnlyAir();
