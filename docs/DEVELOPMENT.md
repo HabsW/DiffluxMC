@@ -30,7 +30,8 @@ git -C diffluence-server/src/minecraft/java commit -am "My feature"
 
 ## Rules for a change
 
-1. **Farms keep working.** `specs/redstone-parity.sh` must stay identical to Paper (every counter), and
+1. **Same timing as Paper.** `specs/timing-parity.sh` must give the same file as Paper, `specs/redstone-parity.sh`
+   the same counters (except loose items), and
    `specs/farm-parity.sh` must match Paper's farm output within run-to-run noise.
 2. **Plugins keep working.** Anything that can reach outside its island stops the other islands first.
    Plugin listeners run with the world stopped unless the plugin is island-safe.
@@ -43,14 +44,20 @@ git -C diffluence-server/src/minecraft/java commit -am "My feature"
 ```bash
 cd benchkit && scripts/build.sh                         # bots + plugin against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                       # one busy-100 run on stock Paper
-DIFFLUENCE_JAR=../dist/diffluence-26.3-1.0.0.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/difflux-26.3-0.2.3.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh specs/busy100.spec 3               # interleaved repeats of a spec
 python3 scripts/paired.py runs/busy <campaign tag>      # paired comparison
-specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.1.0.jar   # exact redstone/hopper counters
-specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.1.0.jar 2                  # farm output vs Paper
+specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.2.3.jar   # exact redstone/hopper counters
+specs/timing-parity.sh t1 stock new=../dist/difflux-26.3-0.2.3.jar         # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
+specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.2.3.jar 2                  # farm output vs Paper
 ```
 
 Data (jars, extraction caches, world templates, plugin jars) lives in `$BENCH_DATA` (default `benchkit/data`,
-not committed); runs go to `benchkit/runs`. Put the official `paper-26.3-263.jar` into `$BENCH_DATA/jars/`. The server is pinned to the V-cache CCD (`SERVER_CPUS`) and the
-bots to the other CCD (`BOT_CPUS`). `hostnoise.py` records foreign CPU load and clock per run.
+not committed); runs go to `benchkit/runs`. Put the official `paper-26.3-263.jar` into `$BENCH_DATA/jars/`;
+`scripts/build.sh` unpacks it on the first run. The busy-100 world is built once with
+`TEMPLATE=fresh BUILD=1 KEEP_WORLD=1 scripts/run-busy.sh make-world stock`; copy the kept `world` folder to
+`$BENCH_DATA/templates/busy263`. The published numbers use `WARMUP=1800 MEASURE=4000`.
+
+The default CPU lists are for a Ryzen 9 9950X3D: server on the V-cache CCD (`SERVER_CPUS=0-7,16-23`), bots on the
+other one (`BOT_CPUS=8-15,24-31`). Change both for your CPU. `hostnoise.py` records foreign CPU load per run.
 See [DIFFLUX-BENCHMARKS.md](DIFFLUX-BENCHMARKS.md) for the method.

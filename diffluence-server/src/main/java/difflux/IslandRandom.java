@@ -37,12 +37,15 @@ public final class IslandRandom implements RandomSource {
         return o != null && Thread.currentThread() == mainOverrideThread ? o : this.base;
     }
 
-    /** Until {@link #endOverride()}, the level random of this thread is a fresh random with this seed. */
+    /**
+     * Until {@link #endOverride()}, the level random of this thread is a fresh random with this seed. Only island
+     * threads and the tick thread can override (other threads keep the level random).
+     */
     public static void beginOverride(final long seed) {
         if (Thread.currentThread() instanceof IslandThread t) {
             t.spawnRandom.setSeed(seed);
             t.randomOverride = t.spawnRandom;
-        } else {
+        } else if (ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
             if (mainSpawnRandom == null) {
                 mainSpawnRandom = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(0L);
             }
@@ -55,7 +58,14 @@ public final class IslandRandom implements RandomSource {
     public static void endOverride() {
         if (Thread.currentThread() instanceof IslandThread t) {
             t.randomOverride = null;
-        } else {
+        } else if (Thread.currentThread() == mainOverrideThread) {
+            mainOverride = null;
+        }
+    }
+
+    /** Clears an override the tick thread left behind (an exception between begin and end). */
+    static void resetMainOverride() {
+        if (Thread.currentThread() == mainOverrideThread) {
             mainOverride = null;
         }
     }

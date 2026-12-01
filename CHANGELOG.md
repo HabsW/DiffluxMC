@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.3 (Paper 26.3 build 263)
+
+- Fixed timing: pistons, TNT, falling blocks and other things created during a tick were one tick late, and short
+  pulses into sticky pistons could end differently. Now equal to Paper tick by tick (new test in the benchmark kit)
+- Fixed: an interrupted tick thread could hang the server
+- Fixed: shared state several areas could change at once (loot randomness, TNT and wakeup limits, stats, per-player
+  mob caps, hopper event setting per world), PlayerVelocityEvent on several threads, a possible scoreboard deadlock
+- Fixed: unloaded worlds stayed in memory
+- Line of sight past an area's limit pauses the other areas; fewer unneeded pauses (Locator Bar, chunk tickets)
+- A single busy world uses several cores every tick; bad values in `difflux.yml` no longer stop the start
+- start.sh finds the jar, `/version` shows the Difflux version
+- About the same speed as 0.2.2: 100 players in one town 19.2 ms (0.2.2: 18.6), 200 players far apart 21.7 ms (21.4)
+
 ## 0.2.2 (Paper 26.3 build 263)
 
 - Island code that would reach more than 64 blocks past its island now pauses the other islands first: long

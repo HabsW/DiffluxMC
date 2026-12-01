@@ -2,7 +2,7 @@
 
 A multicore Paper fork for Minecraft 26.3. Areas of the world that are far apart tick on different CPU cores
 at the same time, so the server uses more of your CPU instead of one core. Paper's plugin API and main thread
-stay, so normal plugins keep working, and farms and redstone were tested against Paper.
+stay, so normal plugins keep working, and farms and redstone timing were tested against Paper.
 
 - Minecraft: Java Edition 26.3
 - Based on: Paper 26.3 build 263 + [Diffluence](https://github.com/HabsW/DiffluenceMC)
@@ -12,14 +12,15 @@ stay, so normal plugins keep working, and farms and redstone were tested against
 
 ## Download
 
-**[Download difflux-26.3-0.2.2.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.2/difflux-26.3-0.2.2.jar)**
+**[Download difflux-26.3-0.2.3.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.3/difflux-26.3-0.2.3.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-If you run 0.1.0 or 0.2.0, update: both slowly use up memory while players explore, and mob farms in busy
-areas got about half of Paper's spawns.
+Update from any older version. Before 0.2.3 pistons, TNT and falling blocks were one tick late compared to Paper
+(short pulses into sticky pistons could end differently). Before 0.2.2 code could reach into an area that was
+ticking on another core. Before 0.2.1 memory grew while players explored and mob farms in busy areas were halved.
 
 ## Install
 
@@ -28,7 +29,7 @@ areas got about half of Paper's spawns.
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.2.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.3.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
@@ -45,7 +46,7 @@ pauses the other islands for a moment and runs alone, like on Paper. More in [do
 
 ## Performance
 
-Paper vs Difflux on the same PC (Ryzen 9 9950X3D, 8 cores for the server), bots as players, 3 paired runs:
+Paper vs Difflux on the same PC (Ryzen 9 9950X3D, 8 cores / 16 threads for the server), bots as players, 3 paired runs:
 
 | | Paper | Difflux |
 |---|---|---|
@@ -87,24 +88,23 @@ Not supported: plugins that inject their own ticking or mob AI into Minecraft's 
 ## Differences from Paper
 
 - Things happening at far-apart places in the same tick can happen in a different order.
-- Mobs spawned during a tick start ticking the next tick.
-- Mob caps are counted once at the start of the tick, so spawns in several islands at once can go a few over
-  the cap for one tick.
+- Phantoms, patrols, cats and wandering traders spawn at the end of the tick, so they start ticking the next tick.
+- Raids and the dragon fight run at the start of the tick, before redstone.
 - Needs Paper's default redstone implementation. With Eigencraft or Alternate Current a world ticks on one
   thread.
 
 ## Difflux or Diffluence?
 
 **Difflux** (this one)
-- Uses many cores: 69-75% shorter ticks than Paper in the tests above
-- Farms tested against Paper: redstone, hoppers, pistons and water identical in exact tests, mob farms
-  (since 0.2.1) and iron farms within run-to-run noise
+- Uses many cores: 61-75% shorter ticks than Paper in the tests above
+- Tested against Paper: piston, TNT, falling block and dispenser timing identical tick by tick (since 0.2.3),
+  redstone, hopper and water counts identical, mob farms (since 0.2.1) and iron farms within run-to-run noise
 - Plugins keep working, island-safe plugins run in parallel
 - Newer and less tested, not exactly Paper
 
 **[Diffluence](https://github.com/HabsW/DiffluenceMC)**
 - Behaves exactly like Paper, checked at run time
-- About 20-25% shorter ticks on busy servers
+- About 15-25% shorter ticks on busy servers
 - The safe choice if you need exact Paper behaviour
 
 ## Settings
@@ -114,17 +114,17 @@ JVM flags, all optional:
 | Flag | Default | |
 |---|---|---|
 | `-Ddifflux.mode=balanced` | normal | mode (or set it in `difflux.yml`) |
-| `-Ddifflux.islands=false` | on | turn islands off (plain Diffluence) |
-| `-Ddifflux.islandThreads=N` | cores/2 - 1, max 15 | island threads besides the main thread |
+| `-Ddifflux.islands=false` | on | no island threads (Diffluence; a mode still applies) |
+| `-Ddifflux.islandThreads=N` | CPU threads/2 - 1, max 15 | island threads besides the main thread |
 | `-Ddifflux.islandSafePlugins=A,B` | | treat these plugins as island-safe |
 | `-Ddifflux.islandUnsafePlugins=C` | | treat these plugins as not island-safe |
 | `-Ddifflux.trustFoliaPlugins=true` | off | treat plugins with `folia-supported: true` as island-safe |
 
-All flags are in [docs/DIFFLUX.md](docs/DIFFLUX.md).
+The other flags are in [docs/DIFFLUX.md](docs/DIFFLUX.md).
 
 ## Building
 
-Needs JDK 25 and git.
+Needs JDK 25, git and python3 (Linux).
 
 ```
 ./build.sh
@@ -135,7 +135,7 @@ The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
 
 ## What to test next
 
-- Real players and long uptimes (days, not hours; memory checked over 15 minutes so far)
+- Real players and long uptimes (days, not hours; memory checked over 30 minutes so far)
 - More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
 - Plugin setups bigger than the 12 plugins tested so far, and real players with them
 - Player handling on several cores (about 14% of the tick is still single-threaded)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Difflux build (Diffluence base + island multithreading): pinned Paper commit (gradle.properties: paperRef), pinned paperweight and
-# Gradle wrapper, JDK 25. Produces dist/diffluence-<mc>-<version>.jar and dist/SHA256SUMS.
+# Gradle wrapper, JDK 25, python3. Produces dist/difflux-<mc>-<version>.jar and dist/SHA256SUMS.
 #
 #   ./build.sh            # full build (apply patches + paperclip)
 #   ./build.sh --test     # also run Paper's unit tests on the patched server
@@ -9,13 +9,17 @@
 # with compile/paperclip tasks.
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${JAVA_HOME:=/usr/lib/jvm/java-25-openjdk}"
+if [[ -z "${JAVA_HOME:-}" ]]; then # common places (Arch, Debian/Ubuntu), else the java on PATH
+  for d in /usr/lib/jvm/java-25-openjdk /usr/lib/jvm/java-25-openjdk-amd64; do [[ -x "$d/bin/javac" ]] && JAVA_HOME="$d" && break; done
+  [[ -z "${JAVA_HOME:-}" ]] && JAVA_HOME="$(dirname "$(dirname "$(readlink -f "$(command -v javac || echo /usr/bin/javac)")")")"
+fi
 export JAVA_HOME
 "$JAVA_HOME/bin/java" -version 2>&1 | grep -q 'version "25' || { echo "JDK 25 required (JAVA_HOME=$JAVA_HOME)"; exit 2; }
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "build from a git clone (paperweight requirement)"; exit 2; }
 
 MC="$(grep '^mcVersion=' gradle.properties | cut -d= -f2)"
 VERSION="$(grep '^diffluxVersion=' gradle.properties | cut -d= -f2)"
+grep -q "DIFFLUX = \"$VERSION\"" diffluence-server/src/main/java/diffluence/DiffluenceVersion.java || { echo "DiffluenceVersion.DIFFLUX does not match diffluxVersion=$VERSION"; exit 2; }
 COMMIT="$(git rev-parse --short=9 HEAD)"
 # Reproducible archives: Paper's jar manifest uses BUILD_STARTED_AT (or the epoch) for Build-Time.
 export BUILD_STARTED_AT="${BUILD_STARTED_AT:-$(git log -1 --format=%cI HEAD | python3 -c 'import sys,datetime; print(datetime.datetime.fromisoformat(sys.stdin.read().strip()).astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))')}"

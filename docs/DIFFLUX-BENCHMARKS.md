@@ -88,6 +88,16 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.3 vs 0.2.2 (same session; busy-100 2 runs each, far apart 3)
+
+| | 0.2.2 | 0.2.3 |
+|---|---|---|
+| busy-100 | 18.6 ms (18.4-18.9) | 19.2 ms (18.2-20.2) |
+| 200 players far apart | 21.4 ms (21.0-21.8) | 21.7 ms (21.2-22.1) |
+
+busy-100 with the 12 plugins: 0.2.3 24.2 ms, Paper 65.7 ms (2 runs each). 30 minutes of busy-100: no errors, live
+memory 2.2 GB after the first minutes and 2.4 GB at the end.
+
 ### 0.2.2 vs 0.2.1 (2 runs each, same session)
 
 | | 0.2.1 | 0.2.2 |

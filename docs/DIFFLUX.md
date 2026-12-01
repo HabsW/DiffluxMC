@@ -34,16 +34,22 @@ and time, between island phases.
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `difflux.islands` | `true` | `false` = plain Diffluence behaviour (one thread) |
-| `difflux.islandThreads` | cores/2 − 1 (max 15) | island threads besides the main thread |
+| `difflux.mode` | `normal` | mode, see [DIFFLUX-MODES.md](DIFFLUX-MODES.md); every mode setting can be set as `difflux.<setting>` |
+| `difflux.islands` | `true` | `false` = no island threads (Diffluence behaviour; a mode still applies) |
+| `difflux.islandThreads` | CPU threads/2 - 1 (max 15) | island threads besides the main thread |
 | `difflux.helperThreads` | = islandThreads | threads for checkerboard sub-areas |
 | `difflux.jointWorlds` | `true` | tick the islands of all worlds together |
-| `difflux.islandCellShift` | `3` | island grid cell = 2^n chunks (8 chunks = 128 blocks) |
+| `difflux.islandCellShift` | `3` | island grid cell = 2^n chunks (8 chunks = 128 blocks), 3 to 8 |
 | `difflux.checkerMinChunks` / `MinEntities` / `MinBlockEntities` | 64 / 256 / 512 | when an island is big enough to split |
 | `difflux.islandSafePlugins` / `islandUnsafePlugins` | – | override a plugin's island-safe flag |
 | `difflux.trustFoliaPlugins` | `false` | `true` = plugins with `folia-supported: true` count as island-safe |
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
 | `difflux.profileStw` | `false` | print the top sources of world pauses at shutdown |
+| `difflux.splitSpawn` | `true` | search spawn spots of a crowded island on several cores |
+| `difflux.stwSpinNanos` | 50000 | how long a thread spins before it sleeps while waiting for a pause |
+| `diffluence.disable` | `false` | `true` = all Diffluence and Difflux changes off |
+| `diffluence.verify` | `false` | check Diffluence's shortcuts against the vanilla code at run time (slow) |
+| `diffluence.workers` | min(8, threads/2) | Diffluence worker threads |
 
 Islands need Paper's default redstone implementation (`redstone-implementation: VANILLA`); with Eigencraft or
 Alternate Current a world ticks on one thread.
@@ -53,15 +59,21 @@ Alternate Current a world ticks on one thread.
 Difflux is not 1:1 Paper. What can differ:
 
 - Order of things between far-apart places in the same tick.
-- Entities spawned during a tick start ticking the next tick; tracker registration and Paper's
-  `EntityAdd/RemoveFromWorldEvent` happen at the end of the tick's island phase.
-- Natural spawning counts the mob caps once at the start of the tick (before redstone and fluid ticks).
-- Several mobs spawned at the same moment in different islands can overshoot the world mob cap by a few for
-  one tick.
+- Tracker registration and Paper's `EntityAdd/RemoveFromWorldEvent` of entities spawned or removed during the
+  island phase happen at its end, in the order they happened. The entities themselves tick when they would on Paper.
+- Raids and the dragon fight run before block ticks. Phantoms, patrols, cats, wandering traders and sieges spawn
+  after the island phase, so they start ticking the next tick.
+- Scheduled block ticks are collected after the chunk loading updates of the tick.
+- The whole-world mob cap is counted before redstone and fluid ticks (per-player caps are exact).
+- The order in which loot tables draw from their random sequences depends on which island gets there first.
 
 ## Verification so far
 
-- **Exact redstone, hopper and fluid parity:** clocks, hopper loops with comparators, observer/piston clocks,
+- **Exact timing** (0.2.3, `benchkit/specs/timing-parity.sh`): pistons from repeaters with every delay, sticky
+  pistons with pulses of 1 to 5 ticks, observers, dust cut by a landing block at six offsets, TNT, falling sand and
+  dispensers at five sites, every block and entity written down each tick for 120 ticks: 11,590 lines, all equal to
+  Paper. 0.2.2 and older differ in 2,320 of them (pistons, TNT and falling blocks one tick late).
+- **Redstone, hopper and fluid counts:** clocks, hopper loops with comparators, observer/piston clocks,
   dropper lines and a water channel at six sites, 2,822 ticks: all 190 counters (every redstone power change by
   block type and level, hopper item moves, piston pushes, water flow events, chest contents) are identical to
   Paper, with the world split into 7 islands.

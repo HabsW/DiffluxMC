@@ -21,7 +21,7 @@ installed. It is still correct.
 
 ## Full speed: mark your plugin island-safe
 
-Add one line to `plugin.yml` (or `paper-plugin.yml`):
+Add one line to `plugin.yml` or `paper-plugin.yml`:
 
 ```yaml
 difflux-island-safe: true
@@ -67,7 +67,7 @@ pause and was written for one thread. Keep such plugins on Paper or Diffluence.
 
 ## Behaviour differences you might notice
 
-- Entities spawned during a tick start ticking the next tick; their add-to-world bookkeeping (tracker, Paper's
-  `EntityAddToWorldEvent` / `EntityRemoveFromWorldEvent`) runs at the end of the island phase of that tick.
+- The add-to-world bookkeeping of entities spawned during the island phase (tracker, Paper's
+  `EntityAddToWorldEvent` / `EntityRemoveFromWorldEvent`) runs at its end. `isValid()` and ticking are as on Paper.
 - Order of events between far-apart places within one tick is not fixed.
 - Teleports, portals and command blocks run with the world paused, so they behave as on Paper.

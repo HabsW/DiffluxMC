@@ -21,6 +21,7 @@ Anything under `overrides:` replaces that one setting of the mode. The JVM flags
 | `dab.start-distance` | 48 | 48 | 12 |
 | `dab.max-tick-interval` | 1 | 4 | 20 |
 | `dab.distance-shift` | 8 | 8 | 8 |
+| `dab.exempt` | list below | list below | list below |
 
 - **normal**: Paper behaviour, plus Difflux's multicore ticking. Nothing else changes.
 - **balanced**: Paper's entity activation range is checked every 4 ticks instead of every tick. A mob that

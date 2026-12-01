@@ -1,0 +1,1259 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Tue, 1 Dec 2026 05:09:04 +0100
+Subject: [PATCH] Difflux: Paper's timing inside islands, shared state, fewer
+ stops
+
+
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+index 5c33f687464b2700dd7fee170d213c19dfc49a5b..bdcf333e970b4a3f9e0544828a0e97c5bf95e026 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
+@@ -280,14 +280,14 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
+                                 this.accessibleEntities.add(entity);
+                             }
+                             if (EntityLookup.this.worldCallback != null) {
+-                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTrackingStart(entity))) diffluxCb.onTrackingStart(entity); // Difflux - world bookkeeping replays after the island phase
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTrackingStart(entity))) diffluxCb.onTrackingStart(entity); else if (diffluxCb instanceof net.minecraft.server.level.ServerLevel.EntityCallbacks diffluxNow) diffluxNow.diffluxTrackingStartNow(entity); // Difflux - world bookkeeping replays after the island phase; per-entity state now
+                             }
+                         }
+ 
+                         if (!oldVisibility.isTicking() && newVisibility.isTicking()) {
+                             EntityLookup.this.entityStartTicking(entity);
+                             if (EntityLookup.this.worldCallback != null) {
+-                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTickingStart(entity))) diffluxCb.onTickingStart(entity); // Difflux - world bookkeeping replays after the island phase
++                                final LevelCallback<Entity> diffluxCb = EntityLookup.this.worldCallback; if (!difflux.Islands.PARALLEL || !difflux.Islands.defer(() -> diffluxCb.onTickingStart(entity))) diffluxCb.onTickingStart(entity); else if (diffluxCb instanceof net.minecraft.server.level.ServerLevel.EntityCallbacks diffluxNow) diffluxNow.diffluxTickingStartNow(entity); // Difflux - world bookkeeping replays after the island phase; ticks this tick if its island hasn't reached the entity step
+                             }
+                         }
+                     } else {
+diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+index 79f52a26bbe8b56b6eea412b1d23511ed9fe106d..07cacfc0f0f031974134eeb5ed0ee851367a6401 100644
+--- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
++++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/ChunkHolderManager.java
+@@ -1482,7 +1482,12 @@ public final class ChunkHolderManager {
+     }
+ 
+     public boolean processTicketUpdates() {
+-        if (difflux.Islands.mustStop()) return difflux.Islands.stopTheWorld(this::processTicketUpdates); // Difflux - full-status changes edit world-wide chunk lists
++        if (difflux.Islands.mustStop()) { // Difflux - full-status changes edit world-wide chunk lists
++            // nothing queued by this thread: both queues are concurrent, so it sees its own tickets; whatever another island
++            // is queueing right now is processed by that island
++            if (!this.ticketLevelPropagator.hasPendingUpdates() && this.pendingFullLoadUpdate.isEmpty() && this.offThreadPendingFullLoadUpdate.isEmpty()) return false;
++            return difflux.Islands.stopTheWorld(this::processTicketUpdates);
++        }
+         if (BLOCK_TICKET_UPDATES.get() == Boolean.TRUE) {
+             throw new IllegalStateException("Cannot update ticket level while unloading chunks or updating entity manager");
+         }
+diff --git a/io/papermc/paper/entity/activation/ActivationRange.java b/io/papermc/paper/entity/activation/ActivationRange.java
+index feb8a61a54264b33d4c8fa37280c57331d62afef..28d634e03d73c25a47c7b3792fc238d044661960 100644
+--- a/io/papermc/paper/entity/activation/ActivationRange.java
++++ b/io/papermc/paper/entity/activation/ActivationRange.java
+@@ -57,6 +57,11 @@ public final class ActivationRange {
+         final Level world = entity.level();
+         final SpigotWorldConfig config = world.spigotConfig;
+         final long inactiveFor = MinecraftServer.currentTick - entity.activatedTick;
++        if (difflux.Islands.PARALLEL) { synchronized (config) { return diffluxCheckInactiveWakeup(entity, world, config, inactiveFor); } } // Difflux - the per-world wakeup budget is shared by the islands
++        return diffluxCheckInactiveWakeup(entity, world, config, inactiveFor);
++    }
++
++    private static int diffluxCheckInactiveWakeup(final Entity entity, final Level world, final SpigotWorldConfig config, final long inactiveFor) { // Difflux - body of checkInactiveWakeup
+         if (entity.activationType == ActivationType.VILLAGER) {
+             if (inactiveFor > config.wakeUpInactiveVillagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
+                 world.wakeupInactiveRemainingVillagers--;
+diff --git a/net/minecraft/server/ServerScoreboard.java b/net/minecraft/server/ServerScoreboard.java
+index cb120f7aaa6d07e837b762b475f09cd33594c154..566c146271a51091d3ea7438c393e6892aaabcb3 100644
+--- a/net/minecraft/server/ServerScoreboard.java
++++ b/net/minecraft/server/ServerScoreboard.java
+@@ -33,7 +33,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.server = server;
+     }
+ 
+-    public synchronized void load(final ScoreboardSaveData.Packed data) {
++    public synchronized void load(final ScoreboardSaveData.Packed data) { // Difflux - islands use it concurrently
+         data.objectives().forEach(x$0 -> this.loadObjective(x$0));
+         data.scores().forEach(x$0 -> this.loadPlayerScore(x$0));
+         data.displaySlots().forEach((slot, name) -> {
+@@ -72,7 +72,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) { // Difflux - islands use it concurrently
+         super.onPlayerRemoved(player);
+         if (!this.trackedObjectives.isEmpty()) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), null)); // CraftBukkit
+@@ -82,7 +82,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) { // Difflux - islands use it concurrently
+         super.onPlayerScoreRemoved(player, objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundResetScorePacket(player.getScoreboardName(), objective.getName())); // CraftBukkit
+@@ -92,7 +92,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) { // Difflux - islands use it concurrently
+         Objective old = this.getDisplayObjective(slot);
+         super.setDisplayObjective(slot, objective);
+         if (old != objective && old != null) {
+@@ -115,7 +115,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) { // Difflux - islands use it concurrently
+         if (super.addPlayerToTeam(player, team)) {
+             this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.ADD)); // CraftBukkit
+             this.updatePlayerWaypoint(player);
+@@ -127,7 +127,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public synchronized boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized boolean addPlayersToTeam(java.util.Collection<String> players, PlayerTeam team) { // Difflux - islands use it concurrently
+         boolean anyAdded = false;
+         for (String playerName : players) {
+             if (super.addPlayerToTeam(playerName, team)) {
+@@ -146,7 +146,7 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) { // Difflux - islands use it concurrently
+         super.removePlayerFromTeam(player, team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createPlayerPacket(team, player, ClientboundSetPlayerTeamPacket.Action.REMOVE)); // CraftBukkit
+         this.updatePlayerWaypoint(player);
+@@ -154,7 +154,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     // Paper start - Multiple Entries with Scoreboards
+-    public synchronized void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) {
++    public synchronized void removePlayersFromTeam(java.util.Collection<String> players, PlayerTeam team) { // Difflux - islands use it concurrently
+         for (String playerName : players) {
+             super.removePlayerFromTeam(playerName, team);
+         }
+@@ -165,13 +165,13 @@ public class ServerScoreboard extends Scoreboard {
+     // Paper end - Multiple Entries with Scoreboards
+ 
+     @Override
+-    public synchronized void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) { // Difflux - islands use it concurrently
+         super.onObjectiveAdded(objective);
+         this.setDirty();
+     }
+ 
+     @Override
+-    public synchronized void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) { // Difflux - islands use it concurrently
+         super.onObjectiveChanged(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.broadcastAll(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_CHANGE)); // CraftBukkit
+@@ -181,7 +181,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) { // Difflux - islands use it concurrently
+         super.onObjectiveRemoved(objective);
+         if (this.trackedObjectives.contains(objective)) {
+             this.stopTrackingObjective(objective);
+@@ -191,14 +191,14 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) { // Difflux - islands use it concurrently
+         super.onTeamAdded(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, true)); // CraftBukkit
+         this.setDirty();
+     }
+ 
+     @Override
+-    public synchronized void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) { // Difflux - islands use it concurrently
+         super.onTeamChanged(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createAddOrModifyPacket(team, false)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -206,7 +206,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     @Override
+-    public synchronized void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) { // Difflux - islands use it concurrently
+         super.onTeamRemoved(team);
+         this.broadcastAll(ClientboundSetPlayerTeamPacket.createRemovePacket(team)); // CraftBukkit
+         this.updateTeamWaypoints(team);
+@@ -217,14 +217,14 @@ public class ServerScoreboard extends Scoreboard {
+         this.dirty = true;
+     }
+ 
+-    public synchronized void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) {
++    public synchronized void storeToSaveDataIfDirty(final ScoreboardSaveData saveData) { // Difflux - islands use it concurrently
+         if (this.dirty) {
+             this.dirty = false;
+             saveData.setData(this.store());
+         }
+     }
+ 
+-    public synchronized List<Packet<?>> getStartTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStartTrackingPackets(final Objective objective) { // Difflux - islands use it concurrently
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_ADD));
+ 
+@@ -245,7 +245,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public synchronized void startTrackingObjective(final Objective objective) {
++    public synchronized void startTrackingObjective(final Objective objective) { // Difflux - islands use it concurrently
+         List<Packet<?>> packets = this.getStartTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -258,7 +258,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.add(objective);
+     }
+ 
+-    public synchronized List<Packet<?>> getStopTrackingPackets(final Objective objective) {
++    public synchronized List<Packet<?>> getStopTrackingPackets(final Objective objective) { // Difflux - islands use it concurrently
+         List<Packet<?>> packets = Lists.newArrayList();
+         packets.add(new ClientboundSetObjectivePacket(objective, ClientboundSetObjectivePacket.METHOD_REMOVE));
+ 
+@@ -271,7 +271,7 @@ public class ServerScoreboard extends Scoreboard {
+         return packets;
+     }
+ 
+-    public synchronized void stopTrackingObjective(final Objective objective) {
++    public synchronized void stopTrackingObjective(final Objective objective) { // Difflux - islands use it concurrently
+         List<Packet<?>> packets = this.getStopTrackingPackets(objective);
+ 
+         for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
+@@ -284,7 +284,7 @@ public class ServerScoreboard extends Scoreboard {
+         this.trackedObjectives.remove(objective);
+     }
+ 
+-    public synchronized int getObjectiveDisplaySlotCount(final Objective objective) {
++    public synchronized int getObjectiveDisplaySlotCount(final Objective objective) { // Difflux - islands use it concurrently
+         int count = 0;
+ 
+         for (DisplaySlot slot : DisplaySlot.values()) {
+@@ -297,6 +297,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     private void updatePlayerWaypoint(final String player) {
++        if (difflux.Islands.mustStop() && difflux.Islands.defer(() -> this.updatePlayerWaypoint(player))) return; // Difflux - called under the scoreboard lock: stopping the world here could deadlock, so after the island phase
+         ServerPlayer serverPlayer = this.server.getPlayerList().getPlayerByName(player);
+         if (serverPlayer != null) {
+             serverPlayer.level().getWaypointManager().remakeConnections(serverPlayer);
+@@ -304,6 +305,7 @@ public class ServerScoreboard extends Scoreboard {
+     }
+ 
+     private void updateTeamWaypoints(final PlayerTeam team) {
++        if (difflux.Islands.mustStop() && difflux.Islands.defer(() -> this.updateTeamWaypoints(team))) return; // Difflux - called under the scoreboard lock: stopping the world here could deadlock, so after the island phase
+         for (ServerLevel level : this.server.getAllLevels()) {
+             team.getPlayers()
+                 .stream()
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index 477b5964b603a5a7249137068986ce02c2063210..c3bb32484fda116cd5b5292d70bead4e0d577402 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1217,6 +1217,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+         // Difflux start - pairing changes stay serial in Paper's order; sendChanges of distinct entities runs in parallel
+         final java.util.ArrayList<ServerEntity> toSend = this.diffluxToSend;
+         toSend.clear();
++        final boolean diffluxVelocityListeners = org.bukkit.event.player.PlayerVelocityEvent.getHandlerList().getRegisteredListeners().length > 0;
+         for (int i = 0; i < len; ++i) {
+             final Entity entity = raw[i];
+             final ChunkMap.TrackedEntity tracker = ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$getTrackedEntity();
+@@ -1226,7 +1227,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             tracker.diffluenceTick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers, flags, offsets[i], offsets[i + 1] - offsets[i]);
+             if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                 || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+-                if (difflux.Islands.ENABLED) toSend.add(tracker.serverEntity); else
++                if (difflux.Islands.ENABLED && !(entity.syncVelocity && entity instanceof ServerPlayer && diffluxVelocityListeners)) toSend.add(tracker.serverEntity); else // Difflux - PlayerVelocityEvent listeners run on this thread only
+                 tracker.serverEntity.sendChanges();
+             }
+         }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 7c458458b7526143335040896e3fa9b7cadd1f13..fff9a2ca96a0c057fa9439ead22bef5e24b2b68c 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -970,6 +970,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     // Difflux start - island ticking
+     public int diffluxIslandRecheck;
+     public int diffluxLastIslands = 2;
++    public final java.util.concurrent.locks.ReentrantLock diffluxSpawnLock = new java.util.concurrent.locks.ReentrantLock(); // Difflux - natural spawning across islands
+     public final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<difflux.Islands.Cell> diffluxCells = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
+     public int diffluxStamp;
+ 
+@@ -1063,6 +1064,39 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return false;
+     }
+ 
++    /** The path part of {@link #sendBlockUpdated}: mobs whose path crosses pos recompute it (vanilla). */
++    public void diffluxUpdateNavigations(final BlockPos pos, final difflux.Islands.@org.jspecify.annotations.Nullable Island diffluxIsland) {
++            List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
++
++            try { // Paper - catch CME see below why
++            for (Mob navigatingMob : diffluxIsland != null ? diffluxIsland.mobs : this.navigatingMobs) {
++                PathNavigation pathNavigation = navigatingMob.getNavigation();
++                if (pathNavigation.shouldRecomputePath(pos)) {
++                    navigationsToUpdate.add(pathNavigation);
++                }
++            }
++            // Paper start - catch CME see below why
++            } catch (final java.util.ConcurrentModificationException concurrentModificationException) {
++                // This can happen because the pathfinder update below may trigger a chunk load, which in turn may cause more navigators to register
++                // In this case we just run the update again across all the iterators as the chunk will then be loaded
++                // As this is a relative edge case it is much faster than copying navigators (on either read or write)
++                this.diffluxUpdateNavigations(pos, diffluxIsland);
++                return;
++            }
++            // Paper end - catch CME see below why
++
++            try {
++                this.diffluxUpdatingNavigations(true); // Difflux
++
++                for (PathNavigation navigation : navigationsToUpdate) {
++                    if (diffluxIsland != null && diffluxIsland.deferNavigation(navigation)) continue; // Difflux - checkerboard: recompute after the colour
++                    navigation.recomputePath();
++                }
++            } finally {
++                this.diffluxUpdatingNavigations(false); // Difflux
++            }
++    }
++
+     private boolean diffluxUpdatingNavigations() {
+         return Thread.currentThread() instanceof difflux.IslandThread t ? t.updatingNavigations : this.isUpdatingNavigations;
+     }
+@@ -1319,6 +1353,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+ 
+     public boolean isHandlingTick() {
++        final Boolean diffluxIsland = difflux.Islands.handlingTick(this); // Difflux - per island: false once the island's block events are done, as vanilla
++        if (diffluxIsland != null) return diffluxIsland;
+         return this.handlingTick;
+     }
+ 
+@@ -2033,36 +2069,9 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         VoxelShape oldShape = old.getCollisionShape(this, pos);
+         VoxelShape newShape = current.getCollisionShape(this, pos);
+         if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
+-            List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
+-
+             final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - only this island's mobs can path through pos
+-            try { // Paper - catch CME see below why
+-            for (Mob navigatingMob : diffluxIsland != null ? diffluxIsland.mobs : this.navigatingMobs) {
+-                PathNavigation pathNavigation = navigatingMob.getNavigation();
+-                if (pathNavigation.shouldRecomputePath(pos)) {
+-                    navigationsToUpdate.add(pathNavigation);
+-                }
+-            }
+-            // Paper start - catch CME see below why
+-            } catch (final java.util.ConcurrentModificationException concurrentModificationException) {
+-                // This can happen because the pathfinder update below may trigger a chunk load, which in turn may cause more navigators to register
+-                // In this case we just run the update again across all the iterators as the chunk will then be loaded
+-                // As this is a relative edge case it is much faster than copying navigators (on either read or write)
+-                this.sendBlockUpdated(pos, old, current, updateFlags);
+-                return;
+-            }
+-            // Paper end - catch CME see below why
+-
+-            try {
+-                this.diffluxUpdatingNavigations(true); // Difflux
+-
+-                for (PathNavigation navigation : navigationsToUpdate) {
+-                    if (diffluxIsland != null && diffluxIsland.deferNavigation(navigation)) continue; // Difflux - checkerboard: recompute after the colour
+-                    navigation.recomputePath();
+-                }
+-            } finally {
+-                this.diffluxUpdatingNavigations(false); // Difflux
+-            }
++            if (diffluxIsland != null && diffluxIsland.deferPathCheck(pos)) return; // Difflux - checkerboard: other sub-areas' mobs are ticking, check after the colour
++            this.diffluxUpdateNavigations(pos, diffluxIsland); // Difflux
+         }
+         } // Paper - option to disable pathfinding updates
+     }
+@@ -2880,17 +2889,28 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+     // Diffluence end - F1
+ 
++    // Difflux start - vanilla runs the POI update at once on the tick thread (server.execute is inline there); on an island
++    // thread execute() would queue it until after the tick, so it runs at once too, with the other islands stopped
++    private void diffluxPoiExecute(final Runnable update) {
++        if (Thread.currentThread() instanceof difflux.IslandThread || difflux.Islands.mustStop()) {
++            difflux.Islands.stopTheWorldRun(update);
++        } else {
++            this.getServer().execute(update);
++        }
++    }
++    // Difflux end
++
+     @Override
+     public void updatePOIOnBlockStateChange(final BlockPos pos, final BlockState oldState, final BlockState newState) {
+         Optional<Holder<PoiType>> oldType = PoiTypes.forState(oldState);
+         Optional<Holder<PoiType>> newType = PoiTypes.forState(newState);
+         if (!Objects.equals(oldType, newType)) {
+             BlockPos immutable = pos.immutable();
+-            oldType.ifPresent(poiType -> this.getServer().execute(() -> {
++            oldType.ifPresent(poiType -> this.diffluxPoiExecute(() -> { // Difflux
+                 this.getPoiManager().remove(immutable);
+                 this.debugSynchronizers.dropPoi(immutable);
+             }));
+-            newType.ifPresent(poiType -> this.getServer().execute(() -> {
++            newType.ifPresent(poiType -> this.diffluxPoiExecute(() -> { // Difflux
+                 // Paper start - Remove stale POIs
+                 if (oldType.isEmpty() && this.getPoiManager().exists(immutable, _ -> true)) {
+                     this.getPoiManager().remove(immutable);
+@@ -3302,7 +3322,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return this.getGameRules().get(GameRules.SPAWNER_BLOCKS_WORK);
+     }
+ 
+-    private final class EntityCallbacks implements LevelCallback<Entity> {
++    public final class EntityCallbacks implements LevelCallback<Entity> { // Difflux - public: EntityLookup applies parts of the callbacks at once
+         @Override
+         public void onCreated(final Entity entity) {
+             if (entity instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {
+@@ -3326,6 +3346,21 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+             ServerLevel.this.entityTickList.add(entity);
+         }
+ 
++        // Difflux start - the parts of the callbacks that vanilla applies at once, while the rest waits for the end of the island phase
++        public void diffluxTickingStartNow(final Entity entity) {
++            if (entity instanceof net.minecraft.world.entity.Marker && !paperConfig().entities.markers.tick) return; // Paper - Configurable marker ticking
++            difflux.Islands.lateTickingEntity(ServerLevel.this, entity);
++        }
++
++        public void diffluxTrackingStartNow(final Entity entity) {
++            if (entity instanceof Mob mob) difflux.Islands.lateMob(ServerLevel.this, mob);
++            entity.inWorld = true; // CraftBukkit - Mark entity as in world
++            entity.valid = true; // CraftBukkit
++            if (entity.origin == null) entity.origin = entity.position(); // Paper - Entity origin API
++            if (entity.originWorld == null) entity.originWorld = ServerLevel.this.getWorld().getUID(); // Paper - Entity origin API
++        }
++        // Difflux end
++
+         @Override
+         public void onTickingEnd(final Entity entity) {
+             ServerLevel.this.entityTickList.remove(entity);
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index f2265eddb0166e1bcea46b411a9a2fc56b160143..754039fc5e34f674680eb15b0a7e3d89a69ebd69 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -2312,12 +2312,14 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+     }
+ 
+     public void teleportTo(final double x, final double y, final double z, final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), x, z)) { difflux.Islands.stopTheWorldRun(() -> this.teleportTo(x, y, z, cause)); return; } // Difflux - may land past this thread's area
+         this.connection.teleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, 0.0F, 0.0F), Relative.union(Relative.DELTA, Relative.ROTATION), cause);
+         // Paper end - pass cause
+     }
+ 
+     @Override
+     public void teleportRelative(final double dx, final double dy, final double dz) {
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), this.getX() + dx, this.getZ() + dz)) { difflux.Islands.stopTheWorldRun(() -> this.teleportRelative(dx, dy, dz)); return; } // Difflux - may land past this thread's area
+         this.connection.teleport(new PositionMoveRotation(new Vec3(dx, dy, dz), Vec3.ZERO, 0.0F, 0.0F), Relative.ALL);
+     }
+ 
+diff --git a/net/minecraft/server/waypoints/ServerWaypointManager.java b/net/minecraft/server/waypoints/ServerWaypointManager.java
+index 437a45abaaeeeca2a31b6b05ce7f75d2964dc399..45a771419309bbce6c340f66f3e86c2e9b9dac04 100644
+--- a/net/minecraft/server/waypoints/ServerWaypointManager.java
++++ b/net/minecraft/server/waypoints/ServerWaypointManager.java
+@@ -201,8 +201,12 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+ 
+     @Override
+     public void updateWaypoint(final WaypointTransmitter waypoint) {
+-        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.updateWaypoint(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
++        if (difflux.Islands.mustStop()) { // Difflux - Locator Bar state is world-wide; it only changes under a stop, so reading it here is safe
++            if (!this.waypoints.contains(waypoint)) return; // nothing to update either way
++            difflux.Islands.stopTheWorldRun(() -> this.updateWaypoint(waypoint));
++            return;
++        }
+         if (DIFFLUENCE_FAST) { if (this.waypoints.contains(waypoint)) this.cUpdateWaypoint(waypoint); return; } // Diffluence - F1
+         if (this.waypoints.contains(waypoint)) {
+             Map<ServerPlayer, WaypointTransmitter.Connection> playerConnection = Tables.transpose(this.connections).row(waypoint);
+@@ -221,7 +225,9 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     @Override
+     public void untrackWaypoint(final WaypointTransmitter waypoint) {
+         if (difflux.Islands.mustStop()) { // Difflux - Locator Bar state is world-wide; it only changes under a stop, so reading it here is safe
+-            if (DIFFLUENCE_FAST && !this.waypoints.contains(waypoint) && this.diffluenceCols.get(waypoint) == null && !this.diffluenceUntrackedSources.contains(waypoint)) {
++            if (!this.waypoints.contains(waypoint) && (DIFFLUENCE_FAST
++                ? this.diffluenceCols.get(waypoint) == null && !this.diffluenceUntrackedSources.contains(waypoint)
++                : !this.connections.containsColumn(waypoint))) {
+                 return; // never tracked (every living entity calls this on removal)
+             }
+             difflux.Islands.stopTheWorldRun(() -> this.untrackWaypoint(waypoint));
+@@ -263,8 +269,8 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void updatePlayer(final ServerPlayer player) {
+-        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.updatePlayer(player)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.updatePlayer(player)); return; } // Difflux - Locator Bar state is world-wide
+         if (DIFFLUENCE_FAST) { this.cUpdatePlayer(player); return; } // Diffluence - F1
+         Map<WaypointTransmitter, WaypointTransmitter.Connection> waypointConnections = this.connections.row(player);
+         SetView<WaypointTransmitter> potentialWaypoints = Sets.difference(this.waypoints, waypointConnections.keySet());
+@@ -322,8 +328,8 @@ public class ServerWaypointManager implements WaypointManager<WaypointTransmitte
+     }
+ 
+     public void remakeConnections(final WaypointTransmitter waypoint) {
+-        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.remakeConnections(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         if (!this.locatorBarEnabled) return; // Paper - optimize ServerWaypointManager with locator bar disabled
++        if (difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.remakeConnections(waypoint)); return; } // Difflux - Locator Bar state is world-wide
+         for (ServerPlayer player : this.players) {
+             this.createConnection(player, waypoint);
+         }
+diff --git a/net/minecraft/stats/ServerStatsCounter.java b/net/minecraft/stats/ServerStatsCounter.java
+index 814b7a036e4ca8dd84afe48cf1cc5f0ffedb5258..1a25a6a13602de000ab21a61a8913264305da56a 100644
+--- a/net/minecraft/stats/ServerStatsCounter.java
++++ b/net/minecraft/stats/ServerStatsCounter.java
+@@ -101,6 +101,18 @@ public class ServerStatsCounter extends StatsCounter {
+         }
+     }
+ 
++    // Difflux start - increment reads then writes: both under the lock
++    @Override
++    public synchronized void increment(final Player player, final Stat<?> stat, final int count) {
++        super.increment(player, stat, count);
++    }
++
++    @Override
++    public synchronized int getValue(final Stat<?> stat) {
++        return super.getValue(stat);
++    }
++    // Difflux end
++
+     @Override
+     public synchronized void setValue(final Player player, final Stat<?> stat, final int count) { // Difflux - islands award stats concurrently
+         if (org.spigotmc.SpigotConfig.disableStatSaving) return; // Spigot
+diff --git a/net/minecraft/world/RandomSequences.java b/net/minecraft/world/RandomSequences.java
+index a218431bd53512e1073a2df080d522026a541264..8445f88b1fe83dc81530fc1043a803427ec812b8 100644
+--- a/net/minecraft/world/RandomSequences.java
++++ b/net/minecraft/world/RandomSequences.java
+@@ -43,7 +43,11 @@ public class RandomSequences extends SavedData {
+     }
+ 
+     public RandomSource get(final Identifier key, final long worldSeed) {
+-        RandomSource random = this.sequences.computeIfAbsent(key, rl -> this.createSequence(rl, worldSeed)).random();
++        RandomSource random;
++        synchronized (this) { // Difflux - mob deaths and block drops in several islands
++        random = this.sequences.computeIfAbsent(key, rl -> this.createSequence(rl, worldSeed)).random();
++        }
++        if (difflux.Islands.ENABLED) random = new difflux.LockedRandom(random); // Difflux - one sequence, draws from several islands
+         return new RandomSequences.DirtyMarkingRandomSource(random);
+     }
+ 
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index 29eadbdf68e556697330ba0c06c349b174699907..b142644ad5d7b8e90f3092189359d0115117a65b 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -4541,6 +4541,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+     }
+     public RandomTeleportResult randomTeleport(final double xx, final double yy, final double zz, final boolean showParticles, final Predicate<BlockState> isInvalidPosition, final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
+         // Paper end - teleport cause API
++        if (difflux.Reach.mustStopMove(this.level(), this.getX(), this.getZ(), xx, zz)) return difflux.Islands.stopTheWorld(() -> this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, cause)); // Difflux - every overload ends here
+         double y = yy;
+         Level level = this.level();
+         WorldBorder worldBorder = level.getWorldBorder();
+diff --git a/net/minecraft/world/entity/ai/navigation/PathNavigation.java b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+index eea9c59699ac854ff941d727e0578f171d66774c..e6cb206dc02f93990140d0b8d08493c31447a9f2 100644
+--- a/net/minecraft/world/entity/ai/navigation/PathNavigation.java
++++ b/net/minecraft/world/entity/ai/navigation/PathNavigation.java
+@@ -193,8 +193,9 @@ public abstract class PathNavigation {
+         BlockPos fromPos = above ? this.mob.blockPosition().above() : this.mob.blockPosition();
+         int radius = (int)(maxPathLength + radiusOffset);
+         final Set<BlockPos> diffluxTargets = targets; // Difflux
+-        final java.util.function.Supplier<Path> diffluxFind = () -> this.pathFinder.findPath(new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius)), this.mob, diffluxTargets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier); // Difflux
+-        Path path = difflux.Reach.mustStop(this.level, fromPos.getX(), fromPos.getZ(), radius, false) ? difflux.Islands.stopTheWorld(diffluxFind) : diffluxFind.get(); // Difflux - a long path reads past this thread's area
++        Path path = difflux.Reach.mustStop(this.level, fromPos.getX(), fromPos.getZ(), radius, false) // Difflux - a long path reads past this thread's area
++            ? difflux.Islands.stopTheWorld(() -> this.diffluxFindPath(fromPos, radius, diffluxTargets, maxPathLength, reachRange))
++            : this.diffluxFindPath(fromPos, radius, diffluxTargets, maxPathLength, reachRange);
+         profiler.pop();
+         if (path != null && path.getTarget() != null) {
+             this.targetPos = path.getTarget();
+@@ -205,6 +206,11 @@ public abstract class PathNavigation {
+         return path;
+     }
+ 
++    private @Nullable Path diffluxFindPath(final BlockPos fromPos, final int radius, final Set<BlockPos> targets, final float maxPathLength, final int reachRange) { // Difflux
++        PathNavigationRegion region = new PathNavigationRegion(this.level, fromPos.offset(-radius, -radius, -radius), fromPos.offset(radius, radius, radius));
++        return this.pathFinder.findPath(region, this.mob, targets, maxPathLength, reachRange, this.maxVisitedNodesMultiplier);
++    }
++
+     // Paper start - Perf: Optimise pathfinding
+     private int lastFailure = 0;
+     private int pathfindFailures = 0;
+diff --git a/net/minecraft/world/entity/item/PrimedTnt.java b/net/minecraft/world/entity/item/PrimedTnt.java
+index d0961a772aef797c9374af28c15282ff9761d9c9..f6b1378f5bef93e863be407159578f61e297618b 100644
+--- a/net/minecraft/world/entity/item/PrimedTnt.java
++++ b/net/minecraft/world/entity/item/PrimedTnt.java
+@@ -103,9 +103,20 @@ public class PrimedTnt extends Entity implements TraceableEntity {
+         return 0.04;
+     }
+ 
++    // Difflux start
++    private static int diffluxCountTnt(final org.spigotmc.SpigotWorldConfig config) {
++        if (difflux.Islands.PARALLEL) {
++            synchronized (config) {
++                return ++config.currentPrimedTnt;
++            }
++        }
++        return ++config.currentPrimedTnt;
++    }
++    // Difflux end
++
+     @Override
+     public void tick() {
+-        if (this.level().spigotConfig.maxTntTicksPerTick > 0 && ++this.level().spigotConfig.currentPrimedTnt > this.level().spigotConfig.maxTntTicksPerTick) { return; } // Spigot
++        if (this.level().spigotConfig.maxTntTicksPerTick > 0 && diffluxCountTnt(this.level().spigotConfig) > this.level().spigotConfig.maxTntTicksPerTick) { return; } // Spigot // Difflux - counted under a lock: islands tick TNT concurrently
+         this.handlePortal();
+         this.applyGravity();
+         this.move(MoverType.SELF, this.getDeltaMovement());
+diff --git a/net/minecraft/world/entity/raid/Raid.java b/net/minecraft/world/entity/raid/Raid.java
+index 8068ac8957b2f11a7eb75b31d8aa860721b6d0b5..4d9ceda7db93d9cd4b3d07b3b95e2addcf59b40f 100644
+--- a/net/minecraft/world/entity/raid/Raid.java
++++ b/net/minecraft/world/entity/raid/Raid.java
+@@ -173,41 +173,41 @@ public class Raid {
+         this.persistentDataContainer = persistentDataContainer.orElseGet(() -> new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(PDC_TYPE_REGISTRY)); // Paper - add persistent data container
+     }
+ 
+-    public synchronized boolean isOver() {
++    public synchronized boolean isOver() { // Difflux - islands use it concurrently
+         return this.isVictory() || this.isLoss();
+     }
+ 
+-    public synchronized boolean isBetweenWaves() {
++    public synchronized boolean isBetweenWaves() { // Difflux - islands use it concurrently
+         return this.hasFirstWaveSpawned() && this.getTotalRaidersAlive() == 0 && this.raidCooldownTicks > 0;
+     }
+ 
+-    public synchronized boolean hasFirstWaveSpawned() {
++    public synchronized boolean hasFirstWaveSpawned() { // Difflux - islands use it concurrently
+         return this.groupsSpawned > 0;
+     }
+ 
+-    public synchronized boolean isStopped() {
++    public synchronized boolean isStopped() { // Difflux - islands use it concurrently
+         return this.status == Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public synchronized boolean isVictory() {
++    public synchronized boolean isVictory() { // Difflux - islands use it concurrently
+         return this.status == Raid.RaidStatus.VICTORY;
+     }
+ 
+-    public synchronized boolean isLoss() {
++    public synchronized boolean isLoss() { // Difflux - islands use it concurrently
+         return this.status == Raid.RaidStatus.LOSS;
+     }
+ 
+     // CraftBukkit start
+-    public synchronized boolean isInProgress() {
++    public synchronized boolean isInProgress() { // Difflux - islands use it concurrently
+         return this.status == RaidStatus.ONGOING;
+     }
+     // CraftBukkit end
+ 
+-    public synchronized float getTotalHealth() {
++    public synchronized float getTotalHealth() { // Difflux - islands use it concurrently
+         return this.totalHealth;
+     }
+ 
+-    public synchronized Set<Raider> getAllRaiders() {
++    public synchronized Set<Raider> getAllRaiders() { // Difflux - islands use it concurrently
+         Set<Raider> raiders = Sets.newHashSet();
+ 
+         for (Set<Raider> raiderSet : this.groupRaiderMap.values()) {
+@@ -217,11 +217,11 @@ public class Raid {
+         return raiders;
+     }
+ 
+-    public synchronized boolean isStarted() {
++    public synchronized boolean isStarted() { // Difflux - islands use it concurrently
+         return this.started;
+     }
+ 
+-    public synchronized int getGroupsSpawned() {
++    public synchronized int getGroupsSpawned() { // Difflux - islands use it concurrently
+         return this.groupsSpawned;
+     }
+ 
+@@ -249,19 +249,19 @@ public class Raid {
+         }
+     }
+ 
+-    public synchronized int getMaxRaidOmenLevel() {
++    public synchronized int getMaxRaidOmenLevel() { // Difflux - islands use it concurrently
+         return 5;
+     }
+ 
+-    public synchronized int getRaidOmenLevel() {
++    public synchronized int getRaidOmenLevel() { // Difflux - islands use it concurrently
+         return this.raidOmenLevel;
+     }
+ 
+-    public synchronized void setRaidOmenLevel(final int raidOmenLevel) {
++    public synchronized void setRaidOmenLevel(final int raidOmenLevel) { // Difflux - islands use it concurrently
+         this.raidOmenLevel = raidOmenLevel;
+     }
+ 
+-    public synchronized boolean absorbRaidOmen(final ServerPlayer player) {
++    public synchronized boolean absorbRaidOmen(final ServerPlayer player) { // Difflux - islands use it concurrently
+         MobEffectInstance effect = player.getEffect(MobEffects.RAID_OMEN);
+         if (effect == null) {
+             return false;
+@@ -277,13 +277,13 @@ public class Raid {
+         return true;
+     }
+ 
+-    public synchronized void stop() {
++    public synchronized void stop() { // Difflux - islands use it concurrently
+         this.active = false;
+         this.raidEvent.removeAllPlayers();
+         this.status = Raid.RaidStatus.STOPPED;
+     }
+ 
+-    public synchronized void tick(final ServerLevel level) {
++    public synchronized void tick(final ServerLevel level) { // Difflux - islands use it concurrently
+         if (!this.isStopped()) {
+             if (this.status == Raid.RaidStatus.ONGOING) {
+                 boolean oldActive = this.active;
+@@ -598,7 +598,7 @@ public class Raid {
+         org.bukkit.craftbukkit.event.CraftEventFactory.callRaidSpawnWaveEvent(level, this, java.util.Objects.requireNonNull(this.getLeader(groupNumber)), this.groupRaiderMap.get(groupNumber)); // CraftBukkit
+     }
+ 
+-    public synchronized void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) {
++    public synchronized void joinRaid(final ServerLevel level, final int groupNumber, final Raider raider, final @Nullable BlockPos pos, final boolean exists) { // Difflux - islands use it concurrently
+         boolean added = this.addWaveMob(level, groupNumber, raider);
+         if (added) {
+             raider.setCurrentRaid(this);
+@@ -615,11 +615,11 @@ public class Raid {
+         }
+     }
+ 
+-    public synchronized void updateBossbar() {
++    public synchronized void updateBossbar() { // Difflux - islands use it concurrently
+         this.raidEvent.setProgress(Mth.clamp(this.getHealthOfLivingRaiders() / this.totalHealth, 0.0F, 1.0F));
+     }
+ 
+-    public synchronized float getHealthOfLivingRaiders() {
++    public synchronized float getHealthOfLivingRaiders() { // Difflux - islands use it concurrently
+         float health = 0.0F;
+ 
+         for (Set<Raider> raiders : this.groupRaiderMap.values()) {
+@@ -635,11 +635,11 @@ public class Raid {
+         return this.raidCooldownTicks == 0 && (this.groupsSpawned < this.numGroups || this.shouldSpawnBonusGroup()) && this.getTotalRaidersAlive() == 0;
+     }
+ 
+-    public synchronized int getTotalRaidersAlive() {
++    public synchronized int getTotalRaidersAlive() { // Difflux - islands use it concurrently
+         return this.groupRaiderMap.values().stream().mapToInt(Set::size).sum();
+     }
+ 
+-    public synchronized void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) {
++    public synchronized void removeFromRaid(final ServerLevel level, final Raider raider, final boolean removeFromTotalHealth) { // Difflux - islands use it concurrently
+         Set<Raider> raiders = this.groupRaiderMap.get(raider.getWave());
+         if (raiders != null) {
+             boolean couldRemove = raiders.remove(raider);
+@@ -686,7 +686,7 @@ public class Raid {
+         return getOminousBannerTemplate(patternGetter).create();
+     }
+ 
+-    public synchronized @Nullable Raider getLeader(final int wave) {
++    public synchronized @Nullable Raider getLeader(final int wave) { // Difflux - islands use it concurrently
+         return this.groupToLeaderMap.get(wave);
+     }
+ 
+@@ -724,7 +724,7 @@ public class Raid {
+         return this.addWaveMob(level, wave, raider, true);
+     }
+ 
+-    public synchronized boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) {
++    public synchronized boolean addWaveMob(final ServerLevel level, final int wave, final Raider raider, final boolean updateHealth) { // Difflux - islands use it concurrently
+         this.groupRaiderMap.computeIfAbsent(wave, v -> Sets.newHashSet());
+         Set<Raider> raiders = this.groupRaiderMap.get(wave);
+         Raider existingCopy = null;
+@@ -751,17 +751,17 @@ public class Raid {
+         return true;
+     }
+ 
+-    public synchronized void setLeader(final int wave, final Raider raider) {
++    public synchronized void setLeader(final int wave, final Raider raider) { // Difflux - islands use it concurrently
+         this.groupToLeaderMap.put(wave, raider);
+         raider.setItemSlot(EquipmentSlot.HEAD, getOminousBannerInstance(raider.registryAccess().lookupOrThrow(Registries.BANNER_PATTERN)));
+         raider.setDropChance(EquipmentSlot.HEAD, 2.0F);
+     }
+ 
+-    public synchronized void removeLeader(final int wave) {
++    public synchronized void removeLeader(final int wave) { // Difflux - islands use it concurrently
+         this.groupToLeaderMap.remove(wave);
+     }
+ 
+-    public synchronized BlockPos getCenter() {
++    public synchronized BlockPos getCenter() { // Difflux - islands use it concurrently
+         return this.center;
+     }
+ 
+@@ -808,11 +808,11 @@ public class Raid {
+         return bonusSpawns > 0 ? random.nextInt(bonusSpawns + 1) : 0;
+     }
+ 
+-    public synchronized boolean isActive() {
++    public synchronized boolean isActive() { // Difflux - islands use it concurrently
+         return this.active;
+     }
+ 
+-    public synchronized int getNumGroups(final Difficulty difficulty) {
++    public synchronized int getNumGroups(final Difficulty difficulty) { // Difflux - islands use it concurrently
+         return switch (difficulty) {
+             case PEACEFUL -> 0;
+             case EASY -> 3;
+@@ -821,7 +821,7 @@ public class Raid {
+         };
+     }
+ 
+-    public synchronized float getEnchantOdds() {
++    public synchronized float getEnchantOdds() { // Difflux - islands use it concurrently
+         int raidOmenLvl = this.getRaidOmenLevel();
+         if (raidOmenLvl == 2) {
+             return 0.1F;
+@@ -834,12 +834,12 @@ public class Raid {
+         }
+     }
+ 
+-    public synchronized void addHeroOfTheVillage(final Entity killer) {
++    public synchronized void addHeroOfTheVillage(final Entity killer) { // Difflux - islands use it concurrently
+         this.heroesOfTheVillage.add(killer.getUUID());
+     }
+ 
+     // CraftBukkit start - a method to get all raiders
+-    public synchronized java.util.Collection<Raider> getRaiders() {
++    public synchronized java.util.Collection<Raider> getRaiders() { // Difflux - islands use it concurrently
+         return this.groupRaiderMap.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
+     }
+     // CraftBukkit end
+diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
+index 80c4b012a91948f64eeb0354529e77a4a2c98b63..e5ea7151c8f5c7773264cfb8fb460c1489974556 100644
+--- a/net/minecraft/world/level/Level.java
++++ b/net/minecraft/world/level/Level.java
+@@ -508,6 +508,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+      */
+     @Override
+     public net.minecraft.world.phys.BlockHitResult clip(final ClipContext clipContext) {
++        if (difflux.Reach.mustStopRay(this, clipContext.getFrom(), clipContext.getTo())) return difflux.Islands.stopTheWorld(() -> this.clip(clipContext)); // Difflux - line of sight reaches up to 128 blocks
+         // can only do this in this class, as not everything that implements BlockGetter can retrieve chunks
+         return fastClip(clipContext.getFrom(), clipContext.getTo(), (Level)(Object)this, clipContext);
+     }
+@@ -939,6 +940,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     // Paper start
+     public net.minecraft.world.phys.BlockHitResult.Type clipDirect(Vec3 start, Vec3 end, net.minecraft.world.phys.shapes.CollisionContext context) {
++        if (difflux.Reach.mustStopRay(this, start, end)) { return difflux.Islands.stopTheWorld(() -> this.clipDirect(start, end, context)); } // Difflux - line of sight reaches up to 128 blocks
+         // To be patched over
+         return this.clip(new ClipContext(start, end, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, context)).getType();
+     }
+@@ -1490,7 +1492,11 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+ 
+     public void addBlockEntityTicker(final TickingBlockEntity ticker) {
+         if (!this.paperConfig().unsupportedSettings.ticking.blockEntities) return; // Paper - option to disable ticking
+-        if (difflux.Islands.PARALLEL) { synchronized (this.pendingBlockEntityTickers) { this.pendingBlockEntityTickers.add(ticker); } return; } // Difflux - added during an island phase: ticks from next tick
++        if (difflux.Islands.PARALLEL) { // Difflux start - added during an island phase: kept for the next ticks, and ticked this tick by its island if created before the island's block-entity step (as vanilla's list)
++            synchronized (this.pendingBlockEntityTickers) { this.pendingBlockEntityTickers.add(ticker); }
++            if (this instanceof net.minecraft.server.level.ServerLevel serverLevel) difflux.Islands.lateTicker(serverLevel, ticker);
++            return;
++        } // Difflux end
+         (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
+     }
+ 
+@@ -2175,8 +2181,14 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+     public abstract RecipeAccess recipeAccess();
+ 
+     public BlockPos getBlockRandomPos(final int xo, final int yo, final int zo, final int yMask) {
++        final int val; // Difflux start - per island thread (the LCG state is level-wide in vanilla)
++        if (Thread.currentThread() instanceof difflux.IslandThread t) {
++            t.randValue = t.randValue * 3 + 1013904223;
++            val = t.randValue >> 2;
++        } else {
+         this.randValue = this.randValue * 3 + 1013904223;
+-        int val = this.randValue >> 2;
++        val = this.randValue >> 2;
++        } // Difflux end
+         return new BlockPos(xo + (val & 15), yo + (val >> 16 & yMask), zo + (val >> 8 & 15));
+     }
+ 
+diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
+index 3a2679aaab70aff2351be5e1ee841f0b15585dda..d38c7c7fc451711f712b2192a32bcdbcce183591 100644
+--- a/net/minecraft/world/level/NaturalSpawner.java
++++ b/net/minecraft/world/level/NaturalSpawner.java
+@@ -310,9 +310,13 @@ public final class NaturalSpawner {
+             if ((found & (1 << mobCategory.ordinal())) == 0) {
+                 continue;
+             }
++            if (diffluxRoom(level, chunk, mobCategory) <= 0) {
++                continue; // counts only grow during a tick: no room now means no room under the lock either
++            }
++            difflux.Islands.spawnLocked(level.diffluxSpawnLock, () -> { // per-player caps: check and spawn without another island in between
+             final int room = diffluxRoom(level, chunk, mobCategory);
+             if (room <= 0) {
+-                continue;
++                return;
+             }
+             difflux.IslandRandom.beginOverride(diffluxSeed(tickSeed, chunk.getPos().pack(), mobCategory.ordinal()));
+             try {
+@@ -320,6 +324,7 @@ public final class NaturalSpawner {
+             } finally {
+                 difflux.IslandRandom.endOverride();
+             }
++            });
+         }
+     }
+     // Difflux end
+@@ -331,6 +336,11 @@ public final class NaturalSpawner {
+         profiler.push("spawner");
+ 
+         for (MobCategory mobCategory : spawningCategories) {
++            if (difflux.Islands.mustLockSpawns()) { // Difflux start - another island spawns near the same player
++                if (!diffluxCanSpawnHere(level, chunk, state, mobCategory)) continue; // counts only grow during a tick
++                difflux.Islands.spawnLocked(level.diffluxSpawnLock, () -> diffluxSpawnCategory(level, chunk, state, mobCategory));
++                continue;
++            } // Difflux end
+             // Paper start - Optional per player mob spawns
+             final boolean canSpawn;
+             int maxSpawns = Integer.MAX_VALUE;
+@@ -368,6 +378,25 @@ public final class NaturalSpawner {
+         profiler.pop();
+     }
+ 
++    // Difflux start - spawnForChunk for one category (island threads, under the level's spawn lock); same logic as above
++    private static boolean diffluxCanSpawnHere(final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final MobCategory mobCategory) {
++        return level.paperConfig().entities.spawning.perPlayerMobSpawns
++            ? diffluxRoom(level, chunk, mobCategory) > 0
++            : state.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
++    }
++
++    private static void diffluxSpawnCategory(final ServerLevel level, final LevelChunk chunk, final NaturalSpawner.SpawnState state, final MobCategory mobCategory) {
++        if (level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            final int maxSpawns = diffluxRoom(level, chunk, mobCategory);
++            if (maxSpawns > 0) {
++                spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn, maxSpawns, level.getChunkSource().chunkMap::updatePlayerMobTypeMap);
++            }
++        } else if (state.canSpawnForCategoryLocal(mobCategory, chunk.getPos())) {
++            spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn, Integer.MAX_VALUE, null);
++        }
++    }
++    // Difflux end
++
+     // Paper start - Add mobcaps commands
+     public static int globalLimitForCategory(final ServerLevel level, final MobCategory category, final int spawnableChunkCount) {
+         final int categoryLimit = level.getWorld().getSpawnLimitUnsafe(org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(category));
+diff --git a/net/minecraft/world/level/block/entity/HopperBlockEntity.java b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+index 95050ae4c1a0f73d606f2c4e4b1774f92a789453..293df9bf2c1112304d003c6445419493657f5430 100644
+--- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
++++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
+@@ -235,13 +235,20 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         return Thread.currentThread() instanceof difflux.IslandThread t ? t.skipPushModeEventFire : skipPushModeEventFire;
+     }
+ 
++    /** Paper keeps this in one static per world tick; worlds tick together here, so ask the hopper's own world. */
++    private static boolean diffluxSkipHopperEvents(final Level level) {
++        return difflux.Islands.PARALLEL
++            ? level.paperConfig().hopper.disableMoveEvent || org.bukkit.event.inventory.InventoryMoveItemEvent.getHandlerList().getRegisteredListeners().length == 0
++            : skipHopperEvents;
++    }
++
+     private static void skipPushModeEventFire(final boolean value) {
+         if (Thread.currentThread() instanceof difflux.IslandThread t) t.skipPushModeEventFire = value; else skipPushModeEventFire = value;
+     }
+     // Difflux end
+ 
+     private static boolean hopperPush(final Level level, final Container destination, final Direction direction, final HopperBlockEntity hopper) {
+-        skipPushModeEventFire(skipHopperEvents);
++        skipPushModeEventFire(diffluxSkipHopperEvents(level)); // Difflux - per world
+         final long disallowedSlots = callPrepareTransferEvent(level, hopper, destination, true); // Paper - Add PrepareHopperTransferEvent
+         boolean foundItem = false;
+         for (int i = 0; i < hopper.getContainerSize(); ++i) {
+@@ -523,7 +530,7 @@ public class HopperBlockEntity extends RandomizableContainerBlockEntity implemen
+         Container container = getSourceContainer(level, hopper, blockPos, blockState);
+         if (container != null) {
+             Direction direction = Direction.DOWN;
+-            skipPullModeEventFire(skipHopperEvents); // Paper - Perf: Optimize Hoppers
++            skipPullModeEventFire(diffluxSkipHopperEvents(level)); // Paper - Perf: Optimize Hoppers // Difflux - per world
+             final long disallowedSlots = callPrepareTransferEvent(level, container, hopper, false); // Paper - Add PrepareHopperTransferEvent
+ 
+             for (int slot : getSlots(container, direction)) {
+diff --git a/net/minecraft/world/scores/Scoreboard.java b/net/minecraft/world/scores/Scoreboard.java
+index c382352a90cf0edacf99296c57e42e1dad28956f..179458e669cd9958b2339dd464a818e3b68d710c 100644
+--- a/net/minecraft/world/scores/Scoreboard.java
++++ b/net/minecraft/world/scores/Scoreboard.java
+@@ -35,9 +35,9 @@ public class Scoreboard {
+     private final Map<String, PlayerScores> playerScores = new Object2ObjectOpenHashMap<>(16, 0.5F);
+     private final Map<DisplaySlot, Objective> displayObjectives = new EnumMap<>(DisplaySlot.class);
+     private final Object2ObjectMap<String, PlayerTeam> teamsByName = new Object2ObjectOpenHashMap<>();
+-    private final Object2ObjectMap<String, PlayerTeam> teamsByPlayer = new Object2ObjectOpenHashMap<>();
++    private final java.util.Map<String, PlayerTeam> teamsByPlayer = new java.util.concurrent.ConcurrentHashMap<>(); // Difflux - read without the lock (collisions, isAlliedTo), written under it
+ 
+-    public synchronized @Nullable Objective getObjective(final @Nullable String name) {
++    public synchronized @Nullable Objective getObjective(final @Nullable String name) { // Difflux - islands use it concurrently
+         return this.objectivesByName.get(name);
+     }
+ 
+@@ -60,7 +60,7 @@ public class Scoreboard {
+         return objective;
+     }
+ 
+-    public synchronized final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
++    public synchronized final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) { // Difflux - islands use it concurrently
+         this.objectivesByCriteria.getOrDefault(criteria, Collections.emptyList()).forEach(o -> operation.accept(this.getOrCreatePlayerScore(name, o, true)));
+     }
+ 
+@@ -68,11 +68,11 @@ public class Scoreboard {
+         return this.playerScores.computeIfAbsent(name, k -> new PlayerScores());
+     }
+ 
+-    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder holder, final Objective objective) { // Difflux - islands use it concurrently
+         return this.getOrCreatePlayerScore(holder, objective, false);
+     }
+ 
+-    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
++    public synchronized ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) { // Difflux - islands use it concurrently
+         final boolean canModify = forceWritable || !objective.getCriteria().isReadOnly();
+         PlayerScores playerScore = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
+         final MutableBoolean requiresSync = new MutableBoolean();
+@@ -158,12 +158,12 @@ public class Scoreboard {
+         };
+     }
+ 
+-    public synchronized @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) {
++    public synchronized @Nullable ReadOnlyScoreInfo getPlayerScoreInfo(final ScoreHolder name, final Objective objective) { // Difflux - islands use it concurrently
+         PlayerScores playerScore = this.playerScores.get(name.getScoreboardName());
+         return playerScore != null ? playerScore.get(objective) : null;
+     }
+ 
+-    public synchronized Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) {
++    public synchronized Collection<PlayerScoreEntry> listPlayerScores(final Objective objective) { // Difflux - islands use it concurrently
+         List<PlayerScoreEntry> result = new ArrayList<>();
+         this.playerScores.forEach((player, scores) -> {
+             Score score = scores.get(objective);
+@@ -174,26 +174,26 @@ public class Scoreboard {
+         return result;
+     }
+ 
+-    public synchronized Collection<Objective> getObjectives() {
++    public synchronized Collection<Objective> getObjectives() { // Difflux - islands use it concurrently
+         return this.objectivesByName.values();
+     }
+ 
+-    public synchronized Collection<String> getObjectiveNames() {
++    public synchronized Collection<String> getObjectiveNames() { // Difflux - islands use it concurrently
+         return this.objectivesByName.keySet();
+     }
+ 
+-    public synchronized Collection<ScoreHolder> getTrackedPlayers() {
++    public synchronized Collection<ScoreHolder> getTrackedPlayers() { // Difflux - islands use it concurrently
+         return this.playerScores.keySet().stream().map(ScoreHolder::forNameOnly).toList();
+     }
+ 
+-    public synchronized void resetAllPlayerScores(final ScoreHolder player) {
++    public synchronized void resetAllPlayerScores(final ScoreHolder player) { // Difflux - islands use it concurrently
+         PlayerScores removed = this.playerScores.remove(player.getScoreboardName());
+         if (removed != null) {
+             this.onPlayerRemoved(player);
+         }
+     }
+ 
+-    public synchronized void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
++    public synchronized void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) { // Difflux - islands use it concurrently
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         if (scores != null) {
+             boolean hasRemoved = scores.remove(objective);
+@@ -208,12 +208,12 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public synchronized Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) {
++    public synchronized Object2IntMap<Objective> listPlayerScores(final ScoreHolder player) { // Difflux - islands use it concurrently
+         PlayerScores scores = this.playerScores.get(player.getScoreboardName());
+         return scores != null ? scores.listScores() : Object2IntMaps.emptyMap();
+     }
+ 
+-    public synchronized void removeObjective(final Objective objective) {
++    public synchronized void removeObjective(final Objective objective) { // Difflux - islands use it concurrently
+         this.objectivesByName.remove(objective.getName());
+ 
+         for (DisplaySlot value : DisplaySlot.values()) {
+@@ -234,19 +234,19 @@ public class Scoreboard {
+         this.onObjectiveRemoved(objective);
+     }
+ 
+-    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) {
++    public synchronized void setDisplayObjective(final DisplaySlot slot, final @Nullable Objective objective) { // Difflux - islands use it concurrently
+         this.displayObjectives.put(slot, objective);
+     }
+ 
+-    public synchronized @Nullable Objective getDisplayObjective(final DisplaySlot slot) {
++    public synchronized @Nullable Objective getDisplayObjective(final DisplaySlot slot) { // Difflux - islands use it concurrently
+         return this.displayObjectives.get(slot);
+     }
+ 
+-    public synchronized @Nullable PlayerTeam getPlayerTeam(final String name) {
++    public synchronized @Nullable PlayerTeam getPlayerTeam(final String name) { // Difflux - islands use it concurrently
+         return this.teamsByName.get(name);
+     }
+ 
+-    public synchronized PlayerTeam addPlayerTeam(final String name) {
++    public synchronized PlayerTeam addPlayerTeam(final String name) { // Difflux - islands use it concurrently
+         PlayerTeam team = this.getPlayerTeam(name);
+         if (team != null) {
+             LOGGER.warn("Requested creation of existing team '{}'", name);
+@@ -259,7 +259,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public synchronized void removePlayerTeam(final PlayerTeam team) {
++    public synchronized void removePlayerTeam(final PlayerTeam team) { // Difflux - islands use it concurrently
+         this.teamsByName.remove(team.getName());
+ 
+         for (String player : team.getPlayers()) {
+@@ -270,7 +270,7 @@ public class Scoreboard {
+         team.getPlayers().clear(); // Paper - Clear scoreboard team entries on unregister
+     }
+ 
+-    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) {
++    public synchronized boolean addPlayerToTeam(final String player, final PlayerTeam team) { // Difflux - islands use it concurrently
+         if (this.getPlayersTeam(player) != null) {
+             this.removePlayerFromTeam(player);
+         }
+@@ -279,7 +279,7 @@ public class Scoreboard {
+         return team.getPlayers().add(player);
+     }
+ 
+-    public synchronized boolean removePlayerFromTeam(final String player) {
++    public synchronized boolean removePlayerFromTeam(final String player) { // Difflux - islands use it concurrently
+         PlayerTeam team = this.getPlayersTeam(player);
+         if (team != null) {
+             this.removePlayerFromTeam(player, team);
+@@ -289,7 +289,7 @@ public class Scoreboard {
+         }
+     }
+ 
+-    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) {
++    public synchronized void removePlayerFromTeam(final String player, final PlayerTeam team) { // Difflux - islands use it concurrently
+         if (this.getPlayersTeam(player) != team) {
+             throw new IllegalStateException("Player is either on another team or not on any team. Cannot remove from team '" + team.getName() + "'.");
+         }
+@@ -298,25 +298,25 @@ public class Scoreboard {
+         team.getPlayers().remove(player);
+     }
+ 
+-    public synchronized Collection<String> getTeamNames() {
++    public synchronized Collection<String> getTeamNames() { // Difflux - islands use it concurrently
+         return this.teamsByName.keySet();
+     }
+ 
+-    public synchronized Collection<PlayerTeam> getPlayerTeams() {
++    public synchronized Collection<PlayerTeam> getPlayerTeams() { // Difflux - islands use it concurrently
+         return this.teamsByName.values();
+     }
+ 
+-    public synchronized @Nullable PlayerTeam getPlayersTeam(final String name) {
+-        return this.teamsByPlayer.get(name);
++    public @Nullable PlayerTeam getPlayersTeam(final String name) { // Difflux - not synchronized: hot path on every island
++        return name == null ? null : this.teamsByPlayer.get(name);
+     }
+ 
+-    public synchronized void onObjectiveAdded(final Objective objective) {
++    public synchronized void onObjectiveAdded(final Objective objective) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onObjectiveChanged(final Objective objective) {
++    public synchronized void onObjectiveChanged(final Objective objective) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onObjectiveRemoved(final Objective objective) {
++    public synchronized void onObjectiveRemoved(final Objective objective) { // Difflux - islands use it concurrently
+     }
+ 
+     protected void onScoreChanged(final ScoreHolder owner, final Objective objective, final Score score) {
+@@ -325,22 +325,22 @@ public class Scoreboard {
+     protected void onScoreLockChanged(final ScoreHolder owner, final Objective objective) {
+     }
+ 
+-    public synchronized void onPlayerRemoved(final ScoreHolder player) {
++    public synchronized void onPlayerRemoved(final ScoreHolder player) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) {
++    public synchronized void onPlayerScoreRemoved(final ScoreHolder player, final Objective objective) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onTeamAdded(final PlayerTeam team) {
++    public synchronized void onTeamAdded(final PlayerTeam team) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onTeamChanged(final PlayerTeam team) {
++    public synchronized void onTeamChanged(final PlayerTeam team) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void onTeamRemoved(final PlayerTeam team) {
++    public synchronized void onTeamRemoved(final PlayerTeam team) { // Difflux - islands use it concurrently
+     }
+ 
+-    public synchronized void entityRemoved(final Entity entity) {
++    public synchronized void entityRemoved(final Entity entity) { // Difflux - islands use it concurrently
+         if (!(entity instanceof Player) && !entity.isAlive()) {
+             this.resetAllPlayerScores(entity);
+             this.removePlayerFromTeam(entity.getScoreboardName());
+diff --git a/net/minecraft/world/ticks/LevelTicks.java b/net/minecraft/world/ticks/LevelTicks.java
+index 9ab2dc664c7624864f4f49e3a74ea25a5e6634d7..9dfd662ef793a6def3fbc7e9a8c0c1f477ab9d9e 100644
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -230,9 +230,8 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+ 
+     @Override
+     public boolean willTickThisTick(final BlockPos pos, final T type) {
+-        final difflux.Islands.Island diffluxIsland = difflux.Islands.current(); // Difflux - the island holds its remaining ticks
+-        if (diffluxIsland != null) {
+-            return diffluxIsland.willTick(this, ScheduledTick.probe(type, pos));
++        if (difflux.Islands.current() != null) { // Difflux - the island that owns pos holds its remaining ticks
++            return difflux.Islands.willTickThisTick(this, pos, ScheduledTick.probe(type, pos));
+         }
+         this.calculateTickSetIfNeeded();
+         return this.toRunThisTickSet.contains(ScheduledTick.probe(type, pos));
+diff --git a/net/minecraft/world/timeline/AttributeTrackSampler.java b/net/minecraft/world/timeline/AttributeTrackSampler.java
+index 9fdc1fc6945621b0c938d9ada8a25eb57f034af5..998283c1a821005dff0488a7d5824f72a07a1c12 100644
+--- a/net/minecraft/world/timeline/AttributeTrackSampler.java
++++ b/net/minecraft/world/timeline/AttributeTrackSampler.java
+@@ -16,8 +16,8 @@ public class AttributeTrackSampler<Value, Argument> implements EnvironmentAttrib
+     private final AttributeModifier<Value, Argument> modifier;
+     private final KeyframeTrackSampler<Argument> argumentSampler;
+     private final ClockManager clockManager;
+-    private int cachedTickId;
+-    private @Nullable Argument cachedArgument;
++    private record Sampled<A>(int tickId, A argument) {} // Difflux - one object, so islands never see a new tick id with the old argument
++    private @Nullable Sampled<Argument> cached; // Difflux
+ 
+     public AttributeTrackSampler(
+         final Holder<WorldClock> clock,
+@@ -35,11 +35,13 @@ public class AttributeTrackSampler<Value, Argument> implements EnvironmentAttrib
+ 
+     @Override
+     public Value applyTimeBased(final Value baseValue, final int cacheTickId) {
+-        if (this.cachedArgument == null || cacheTickId != this.cachedTickId) {
+-            this.cachedTickId = cacheTickId;
+-            this.cachedArgument = this.argumentSampler.sample(this.clockManager.getInstance(this.clock).totalTicks());
++        Sampled<Argument> sampled = this.cached; // Difflux start
++        if (sampled == null || cacheTickId != sampled.tickId()) {
++            sampled = new Sampled<>(cacheTickId, this.argumentSampler.sample(this.clockManager.getInstance(this.clock).totalTicks()));
++            this.cached = sampled;
+         }
++        // Difflux end
+ 
+-        return this.modifier.apply(baseValue, this.cachedArgument);
++        return this.modifier.apply(baseValue, sampled.argument());
+     }
+ }

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Example launcher for Diffluence (same as for Paper). Adjust MEMORY to your machine.
+# Example launcher for Difflux (same as for Paper). Adjust MEMORY to your machine.
 #   ./start.sh                 # Aikar's G1 flags (the Paper community standard)
-#   GC=zgc ./start.sh          # generational ZGC (see docs/BENCHMARKS.md for when it helps)
+#   GC=zgc ./start.sh          # generational ZGC (shorter pauses, more CPU)
 set -euo pipefail
 cd "$(dirname "$0")"
-JAR="${JAR:-$(ls diffluence-*.jar | sort -V | tail -1)}"
+JAR="${JAR:-$(ls difflux-*.jar dist/difflux-*.jar 2>/dev/null | sort -V | tail -1 || true)}"
+if [[ -z "$JAR" ]]; then echo "no difflux-*.jar here: put start.sh next to the jar or set JAR=path" >&2; exit 1; fi
 MEMORY="${MEMORY:-8G}"
 if [[ "${GC:-g1}" == zgc ]]; then
   GCFLAGS=(-XX:+UseZGC -XX:+AlwaysPreTouch -XX:+DisableExplicitGC -XX:+PerfDisableSharedMem)
