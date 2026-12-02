@@ -45,6 +45,12 @@ pause, and the place is logged once. A pause that still waits 5 seconds logs wha
 doing. If an island fails, the others stop at their next safe point and the server crashes with the
 error, as Paper does.
 
+What Difflux can't trace: a wait on something without an owner (a semaphore, a latch, a future, a shared read lock,
+a plain `wait()`) in vanilla or plugin code on an island thread. A pause that hangs on one is logged after 5 seconds
+with the stacks of the island threads; making every such wait pause-aware would mean changing the JDK's own
+classes. None has shown up in the tests. Island code never waits for the main thread or another island; plugin code
+that blocks on a main-thread task deadlocks as it would on Paper's main thread.
+
 `/difflux` (ops) shows the island and pause counters since the start, including the plugins and events that paused
 the world most (`pausesByPlugin=`, `pausesByEvent=`). The server log prints the same line at shutdown.
 

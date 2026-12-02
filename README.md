@@ -12,7 +12,7 @@ stay, so normal plugins keep working, and farms and redstone timing were tested 
 
 ## Download
 
-**[Download difflux-26.3-0.2.7.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.7/difflux-26.3-0.2.7.jar)**
+**[Download difflux-26.3-0.2.8.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.8/difflux-26.3-0.2.8.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
@@ -32,7 +32,7 @@ ticking on another core. Before 0.2.1 memory grew while players explored and mob
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.7.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.8.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.

@@ -1,0 +1,111 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 23:37:34 +0100
+Subject: [PATCH] Difflux: plugin goals, brains, entities and statistics under
+ the plugin lock
+
+
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index a6267906eb38172ccdc8783a76e6eedaf17c35af..ef449145c220cba42f91578226e8b2c5309255c8 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1127,7 +1127,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                     }
+                     entity.stopRiding();
+                 }
+-                if (difflux.PluginSafety.mustStopForEntity(entity)) { difflux.Islands.stopTheWorldRun(() -> this.guardEntityTick(this::tickNonPassenger, entity)); return; } // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
++                if (difflux.PluginSafety.isolateEntity(entity, () -> this.guardEntityTick(this::tickNonPassenger, entity))) return; // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
+                 this.guardEntityTick(this::tickNonPassenger, entity);
+             }
+         }
+@@ -1630,7 +1630,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+ 
+     private void tickPassenger(final Entity vehicle, final Entity entity, final boolean isActive) { // Paper - EAR 2
+-        if (difflux.PluginSafety.mustStopForEntity(entity)) { difflux.Islands.stopTheWorldRun(() -> this.tickPassenger(vehicle, entity, isActive)); return; } // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
++        if (difflux.PluginSafety.isolateEntity(entity, () -> this.tickPassenger(vehicle, entity, isActive))) return; // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
+         if (entity.isRemoved() || entity.getVehicle() != vehicle) {
+             entity.stopRiding();
+         } else if (entity instanceof Player || this.entityTickList.contains(entity)) {
+diff --git a/net/minecraft/stats/ServerStatsCounter.java b/net/minecraft/stats/ServerStatsCounter.java
+index 6197d6b7b52ec1ab41a5438173b4a043c750bc0b..446234f0790ee4423a74a1b8a54c1b7f514788f3 100644
+--- a/net/minecraft/stats/ServerStatsCounter.java
++++ b/net/minecraft/stats/ServerStatsCounter.java
+@@ -107,7 +107,7 @@ public class ServerStatsCounter extends StatsCounter {
+     @Override
+     public void increment(final Player player, final Stat<?> stat, final int count) {
+         if (difflux.Islands.mustStop() && org.bukkit.event.player.PlayerStatisticIncrementEvent.getHandlerList().getRegisteredListeners().length > 0) {
+-            difflux.Islands.stopTheWorldRun(() -> super.increment(player, stat, count));
++            difflux.PluginSafety.isolateRun(() -> super.increment(player, stat, count));
+             return;
+         }
+         synchronized (this) {
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 1910aba139c27b508278296bfad4e81c2db61387..82763c0c3e2c3a9c90ec7859f5eb5ec4a8bf0973 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -391,7 +391,7 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     public void tick(final ServerLevel level, final E body) {
+-        if (this.diffluxPlugin && difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.tick(level, body)); return; } // Difflux
++        if (this.diffluxPlugin && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock()) { difflux.PluginSafety.isolateRun(() -> this.tick(level, body)); return; } // Difflux
+         this.forgetOutdatedMemories();
+         this.tickSensors(level, body);
+         this.startEachNonRunningBehavior(level, body);
+diff --git a/net/minecraft/world/entity/ai/goal/WrappedGoal.java b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+index b8ee3efd8839774f7dd584b9f751864c65d4803a..8b915ec7ce56654657ce4b7fbcef1eee442fab03 100644
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -17,7 +17,7 @@ public class WrappedGoal extends Goal {
+     private final boolean diffluxPlugin; // Difflux - goal class from a plugin that isn't island-safe: its calls stop the world
+ 
+     private boolean diffluxStop() {
+-        return this.diffluxPlugin && difflux.Islands.mustStop();
++        return this.diffluxPlugin && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock();
+     }
+ 
+     public boolean canBeReplacedBy(final WrappedGoal goal) {
+@@ -26,13 +26,13 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public boolean canUse() {
+-        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canUse); // Difflux
++        if (this.diffluxStop()) return difflux.PluginSafety.isolate(this.goal::canUse); // Difflux
+         return this.goal.canUse();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
+-        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canContinueToUse); // Difflux
++        if (this.diffluxStop()) return difflux.PluginSafety.isolate(this.goal::canContinueToUse); // Difflux
+         return this.goal.canContinueToUse();
+     }
+ 
+@@ -45,7 +45,7 @@ public class WrappedGoal extends Goal {
+     public void start() {
+         if (!this.isRunning) {
+             this.isRunning = true;
+-            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::start); else // Difflux
++            if (this.diffluxStop()) difflux.PluginSafety.isolateRun(this.goal::start); else // Difflux
+             this.goal.start();
+         }
+     }
+@@ -54,7 +54,7 @@ public class WrappedGoal extends Goal {
+     public void stop() {
+         if (this.isRunning) {
+             this.isRunning = false;
+-            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::stop); else // Difflux
++            if (this.diffluxStop()) difflux.PluginSafety.isolateRun(this.goal::stop); else // Difflux
+             this.goal.stop();
+         }
+     }
+@@ -71,7 +71,7 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public void tick() {
+-        if (this.diffluxStop()) { difflux.Islands.stopTheWorldRun(this.goal::tick); return; } // Difflux
++        if (this.diffluxStop()) { difflux.PluginSafety.isolateRun(this.goal::tick); return; } // Difflux
+         this.goal.tick();
+     }
+ 

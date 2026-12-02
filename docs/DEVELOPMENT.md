@@ -44,12 +44,12 @@ git -C diffluence-server/src/minecraft/java commit -am "My feature"
 ```bash
 cd benchkit && scripts/build.sh                         # bots + plugin against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                       # one busy-100 run on stock Paper
-DIFFLUENCE_JAR=../dist/difflux-26.3-0.2.7.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/difflux-26.3-0.2.8.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh specs/busy100.spec 3               # interleaved repeats of a spec
 python3 scripts/paired.py runs/busy <campaign tag>      # paired comparison
-specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.2.7.jar   # exact redstone/hopper counters
-specs/timing-parity.sh t1 stock new=../dist/difflux-26.3-0.2.7.jar         # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
-specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.2.7.jar 2                  # farm output vs Paper
+specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.2.8.jar   # exact redstone/hopper counters
+specs/timing-parity.sh t1 stock new=../dist/difflux-26.3-0.2.8.jar         # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
+specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.2.8.jar 2                  # farm output vs Paper
 ```
 
 Plugin tests in `benchkit/probe` (build each folder into a jar with `javac` against the server jar, as the bench

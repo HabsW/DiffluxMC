@@ -35,7 +35,9 @@ difflux-island-safe: true
 finds Paper and may use code written for one thread. A server owner who knows a Folia plugin is fine can add
 `-Ddifflux.trustFoliaPlugins=true` (all such plugins) or `-Ddifflux.islandSafePlugins=Name` (one plugin).
 
-Then your listeners run directly on the island thread, in parallel with other islands. You promise:
+Then your listeners run directly on the island thread, in parallel with other islands (also inside a checkerboard
+area). They get the same ownership checks as plugin code under the shared lock: a block, block entity or entity past
+the island's limit, or a whole world's entity list, pauses the world first. You promise:
 
 1. **Your own data is thread-safe.** Listeners of one event type can run on several threads at the same time.
    Use concurrent collections or locks for shared plugin state.
@@ -58,12 +60,17 @@ The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Nam
 ## Shared plugin lock (opt-in, `-Ddifflux.pluginLock=true`)
 
 By default every listener of a plugin that isn't island-safe pauses the world. With the shared plugin lock, these
-listeners run on the island thread that fired the event, one at a time (all such plugin code shares one lock), while
-the other islands keep ticking. The world pauses only when the plugin code reaches past its island: a block, block
+listeners, and the plugin's mob goals (NMS or Paper's MobGoals), brain behaviours, custom entities, replaced mob
+controls and statistic listeners, run on the island thread that reached them, one at a time (all such plugin code
+shares one lock), while the other islands keep ticking. The world pauses only when the plugin code reaches past its island: a block, block
 entity or entity there (through the Bukkit API), a whole world's entity list, or anything Paper checks the thread
 for (teleports, chunk access, entity spawning). That pause lasts until the end of the current unit of work, so the
-rest of the plugin code sees a paused world as before. `/difflux` shows `pluginRuns`, `pluginWaits` and
-`escalations`.
+rest of the plugin code sees a paused world as before. A pause started by plugin code ends when that plugin code
+returns. `/difflux` shows `pluginRuns`, `pluginWaits`, `pluginHandoffs` and `escalations`.
+
+One case breaks "one at a time": if the code that fires an event holds a lock, and the plugin code running at that
+moment waits for that lock, the second call runs anyway (the first one can't go on before it). The two calls then
+interleave, never run at the same moment, and the place is logged once.
 
 What isn't covered: a plugin that keeps Minecraft (NMS) entities and reads or changes them directly while they are
 in another island. Plugins that go through the Bukkit API are covered. This mode is new; try it on a test copy.

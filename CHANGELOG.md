@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.8 (Paper 26.3 build 273)
+
+- Shared plugin lock (`-Ddifflux.pluginLock=true`): also covers plugin mob goals (NMS and Paper's MobGoals), brain
+  behaviours, custom entities, replaced mob controls and statistic listeners, not only events
+- A pause started by plugin code ends when that plugin code returns, so a lock held around the event is released
+  after the pause and the island waiting for it can't run inside it
+- Plugin calls that had to interleave (the lock holder waited for a lock the next caller held) are logged once
+- Listeners of island-safe plugins run inline everywhere, also inside a checkerboard area, with the same ownership
+  checks as plugin code under the lock (before: they paused the world there)
+- Compile and start checked only; tests to follow
+
 ## 0.2.7 (Paper 26.3 build 273)
 
 - New, opt-in: `-Ddifflux.pluginLock=true` runs listeners of plugins that aren't island-safe on the island thread
