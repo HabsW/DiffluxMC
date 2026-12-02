@@ -13,7 +13,7 @@ Bukkit API stay. This page says what that means for plugins and how to get full 
 | Commands | Unchanged: they run on the main thread. |
 | Folia schedulers (`getRegionScheduler`, `getEntityScheduler`, ...) | Work, as on Paper (tasks run on the main thread). |
 | Custom mob goals (Paper's `MobGoals` API) | Run with every island paused, like listeners. |
-| Custom entities, goals and brain behaviours added through NMS | Run with every island paused if they are plugin code: a class from a plugin or from its libraries, or a vanilla goal or behaviour holding plugin code (a target predicate, for example; checked once when it is added). |
+| Custom entities, goals and brain behaviours added through NMS | Run with every island paused if they are plugin code: a class from a plugin or from its libraries, or a vanilla goal or behaviour holding plugin code (a target predicate, or a list of plugin objects; checked once when it is added). |
 | Movement, look or jump controls or navigation replaced through NMS | The mob ticks with every island paused while one of them is plugin code. |
 | Map renderers (`MapView.addRenderer`) | Maps in item frames that a plugin draws are sent from the main thread. |
 | `PlayerStatisticIncrementEvent` | Like other listeners; the statistic update around it runs with the world paused. |
@@ -65,7 +65,14 @@ server owner can trust just that listener:
 -Ddifflux.islandSafeListeners=SomePlugin:BlockPhysicsEvent,OtherPlugin:CreatureSpawnEvent
 ```
 
-The event name is the class name as `/difflux` prints it. The plugin's other listeners still pause the world. Only
+The event name is the class name as `/difflux` prints it. The plugin's other listeners still pause the world.
+
+Plugin authors can do the same for their own plugin in `plugin.yml` (or `paper-plugin.yml`), for listeners that
+follow the island-safe rules above while the rest of the plugin doesn't:
+
+```yaml
+difflux-island-safe-events: [BlockPhysicsEvent, InventoryMoveItemEvent]
+``` Only
 do this after reading the plugin's listener (or asking its author): a trusted listener that changes the world past
 its island, or shared plugin state without locks, breaks the same way an island-safe plugin would.
 

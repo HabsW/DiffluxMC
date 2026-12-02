@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.6 (Paper 26.3 build 273)
+
+- A pause for a read or write past an island's limit now lasts until the end of that unit of work (one entity, one
+  block tick): what the code does with the far read also runs paused, and more far reads in it need no new pause
+- Block entity and heightmap reads are checked too (before: block and fluid states)
+- The plugin-code scan also looks into collections, maps and arrays a goal or behaviour holds
+- Plugin authors can list island-safe events in plugin.yml: `difflux-island-safe-events: [BlockPhysicsEvent, ...]`
+- `/difflux` shows read and write pauses and kept pauses
+- Short tests only (deadlock and chaos plugins, tick timing vs Paper); longer soaks still to come
+
 ## 0.2.5 (Paper 26.3 build 273)
 
 - Block and fluid reads past an island's limit now run with the other islands paused (before, only writes were

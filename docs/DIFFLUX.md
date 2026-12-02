@@ -24,9 +24,13 @@ conduits, long entity searches and paths (for example a mob with a raised follow
 chains that leave the island, lightning rods and structure searches. So does every plugin event listener and
 custom mob goal, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
 
-A block read, a block written or an entity added past the limit runs with the other islands paused too, and the
-place is logged once ("read past the island's limit" or "write past ..."): that means a long reach that isn't
-guarded where it starts. The same goes for an entity whose target, owner or leash holder is past the limit (or in
+A block, fluid, block entity or heightmap read, a block written or an entity added past the limit runs with the
+other islands paused too, and that pause lasts until the end of the current unit of work (one entity, one block
+tick), so what the code does with the far read also runs paused. The place is logged once ("read past the island's
+limit" or "write past ..."): that means a long reach that isn't guarded where it starts. Light (Starlight keeps it
+safe to read from any thread), biomes (they only change through commands and plugins, which run paused) and points of
+interest (vanilla searches stay inside the limit, portal searches pause) are not checked. Difflux's own waits
+(pauses, the spawn lock, helper threads) let a pause through while they wait. The same goes for an entity whose target, owner or leash holder is past the limit (or in
 another world): it ticks with the other islands paused, because its tick reads that entity (an ender pearl even
 moves its thrower). `-Ddifflux.checkReach=true` also logs entity moves and other accesses past the limits; it is
 slow and meant for testing.
@@ -59,7 +63,8 @@ and time, between island phases.
 | `difflux.islandSafePlugins` / `islandUnsafePlugins` | – | override a plugin's island-safe flag |
 | `difflux.islandSafeListeners` | – | `Plugin:Event,...`: trust one plugin's listeners for one event, see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md) |
 | `difflux.trustFoliaPlugins` | `false` | `true` = plugins with `folia-supported: true` count as island-safe |
-| `difflux.checkReads` | `true` | `false` = block and fluid reads past the limit are not checked |
+| `difflux.checkReads` | `true` | `false` = block, fluid, block entity and heightmap reads past the limit are not checked |
+| `difflux.keepPauses` | `true` | `false` = a pause for a far read or write ends right after it, not at the end of the unit of work |
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
 | `difflux.slowStopMillis` | 5000 | a pause that waits this long logs the other island threads' stacks |
 | `difflux.fuzz` | `false` | island threads wait for random short moments (testing races; results must not change) |
