@@ -88,6 +88,11 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.5 vs 0.2.4 (same session, 1 run each, 2026-12-02)
+
+busy-100: 0.2.4 18.2 ms, 0.2.5 18.5 ms. The read check alone, measured earlier the same day (2 runs each): 19.4 ms
+with it, 19.5 ms without.
+
 ### 0.2.4 vs 0.2.3 (same session, 2 runs each, 2026-12-01)
 
 | | 0.2.3 | 0.2.4 |

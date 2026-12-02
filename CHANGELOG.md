@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.2.5 (Paper 26.3 build 273)
+
+- Block and fluid reads past an island's limit now run with the other islands paused (before, only writes were
+  checked), logged once
+- Mobs whose target, owner or leash holder is past the island's limit or in another world, and projectiles whose
+  thrower is, tick with the other islands paused (an ender pearl could move its thrower from another island)
+- Plugin code inside vanilla mob AI runs with the other islands paused: a vanilla goal or behaviour holding a plugin's
+  code (a target predicate, for example), movement, look and jump controls and navigation replaced by a plugin, and
+  classes from a plugin's libraries
+- Maps in item frames drawn by a plugin's MapRenderer are sent from the main thread (the renderer ran on helper threads)
+- Pauses can't deadlock on java.util.concurrent locks, on chains of threads waiting for each other, or when code
+  that holds a lock fires an event while the running pause waits for that lock (it then runs inside the running
+  pause, logged once); a pause that waits 5 seconds logs what the other island threads are doing
+- New `/difflux` command: island and pause counters, including the events that paused the world most
+- `-Ddifflux.islandSafeListeners=Plugin:Event` trusts one plugin's listeners for one event
+- `-Ddifflux.fuzz=true` for testing: island threads wait for random moments to shake out races
+- About the same speed as 0.2.4: 100 players in one town 18.5 ms (0.2.4: 18.2, one run each); the read check
+  costs nothing measurable
+
 ## 0.2.4 (Paper 26.3 build 273)
 
 - Fixed a possible freeze: a plugin listening to statistic changes could stop the world while another island waited

@@ -1,0 +1,153 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 02:01:25 +0100
+Subject: [PATCH] Difflux: read guard, linked and moved entities, plugin code
+ inside vanilla AI, plugin map renderers
+
+
+diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
+index c3bb32484fda116cd5b5292d70bead4e0d577402..9f43ea7f8856f255364189cf18653f3a11df1844 100644
+--- a/net/minecraft/server/level/ChunkMap.java
++++ b/net/minecraft/server/level/ChunkMap.java
+@@ -1227,7 +1227,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+             tracker.diffluenceTick(((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkData().nearbyPlayers, flags, offsets[i], offsets[i + 1] - offsets[i]);
+             if (((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerTrackedEntity)tracker).moonrise$hasPlayers()
+                 || ((ca.spottedleaf.moonrise.patches.chunk_system.entity.ChunkSystemEntity)entity).moonrise$getChunkStatus().isOrAfter(FullChunkStatus.ENTITY_TICKING)) {
+-                if (difflux.Islands.ENABLED && !(entity.syncVelocity && entity instanceof ServerPlayer && diffluxVelocityListeners)) toSend.add(tracker.serverEntity); else // Difflux - PlayerVelocityEvent listeners run on this thread only
++                if (difflux.Islands.ENABLED && !(entity.syncVelocity && entity instanceof ServerPlayer && diffluxVelocityListeners) && !(entity instanceof net.minecraft.world.entity.decoration.ItemFrame frame && difflux.PluginSafety.pluginMap(frame))) toSend.add(tracker.serverEntity); else // Difflux - PlayerVelocityEvent listeners and plugin map renderers run on this thread only
+                 tracker.serverEntity.sendChanges();
+             }
+         }
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 11cb681f3642d56c4fc3e891435c5955c5774470..a6267906eb38172ccdc8783a76e6eedaf17c35af 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1127,7 +1127,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+                     }
+                     entity.stopRiding();
+                 }
+-                if (difflux.PluginSafety.mustStopForClass(entity.getClass())) { difflux.Islands.stopTheWorldRun(() -> this.guardEntityTick(this::tickNonPassenger, entity)); return; } // Difflux - an entity class from a plugin
++                if (difflux.PluginSafety.mustStopForEntity(entity)) { difflux.Islands.stopTheWorldRun(() -> this.guardEntityTick(this::tickNonPassenger, entity)); return; } // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
+                 this.guardEntityTick(this::tickNonPassenger, entity);
+             }
+         }
+@@ -1630,7 +1630,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+     }
+ 
+     private void tickPassenger(final Entity vehicle, final Entity entity, final boolean isActive) { // Paper - EAR 2
+-        if (difflux.PluginSafety.mustStopForClass(entity.getClass())) { difflux.Islands.stopTheWorldRun(() -> this.tickPassenger(vehicle, entity, isActive)); return; } // Difflux - an entity class from a plugin
++        if (difflux.PluginSafety.mustStopForEntity(entity)) { difflux.Islands.stopTheWorldRun(() -> this.tickPassenger(vehicle, entity, isActive)); return; } // Difflux - plugin code in the entity, or a target, owner or leash holder past the island's limit
+         if (entity.isRemoved() || entity.getVehicle() != vehicle) {
+             entity.stopRiding();
+         } else if (entity instanceof Player || this.entityTickList.contains(entity)) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index bcd82a204912089db93aefcc55dc9ff27ceef5e8..7d5a654412e9729324e88fdfe19b0f5acd60b082 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -368,6 +368,7 @@ public abstract class Entity
+     public boolean visibleByDefault = true;
+     public boolean valid;
+     public boolean inWorld = false;
++    public int diffluxDisplaced = -1; // Difflux - level stamp of the phase in which a pause moved this entity far, see difflux.Islands.movedFar
+     public boolean generation;
+     public int maxAirTicks = this.getDefaultMaxAirSupply(); // CraftBukkit - SPIGOT-6907: re-implement LivingEntity#setMaximumAir()
+     public org.bukkit.projectiles.@Nullable ProjectileSource projectileSource; // For projectiles only // Paper - Refresh ProjectileSource for projectiles
+@@ -5186,6 +5187,7 @@ public abstract class Entity
+ 
+     public final void setPosRaw(double x, double y, double z, boolean forceBoundingBoxUpdate) {
+         if (this.inWorld) difflux.Reach.entity(this.level, x, z); // Difflux - -Ddifflux.checkReach
++        if (difflux.Islands.PARALLEL && this.inWorld && (Math.abs(x - this.position.x) > 12.0 || Math.abs(z - this.position.z) > 12.0)) difflux.Islands.movedFar(this); // Difflux - moved far during a pause: ticks paused for the rest of the phase
+         // Paper start - rewrite chunk system
+         if (this.updatingSectionStatus) {
+             LOGGER.error(
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index b79fcfe5ec3692184801ecdd808c7495c7c56c61..688748c281874b3ae57b939f6c31342f0335c17f 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -261,6 +261,23 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+         return this.asValidTarget(this.target);
+     }
+ 
++    // Difflux start - controls or navigation from a plugin (set through NMS) that isn't island-safe: the mob ticks with the world stopped
++    private @Nullable Object diffluxSeenMove, diffluxSeenLook, diffluxSeenJump, diffluxSeenNavigation;
++    private boolean diffluxPluginControls;
++
++    public boolean diffluxPluginControls() {
++        if (this.moveControl != this.diffluxSeenMove || this.lookControl != this.diffluxSeenLook
++            || this.jumpControl != this.diffluxSeenJump || this.navigation != this.diffluxSeenNavigation) {
++            this.diffluxSeenMove = this.moveControl;
++            this.diffluxSeenLook = this.lookControl;
++            this.diffluxSeenJump = this.jumpControl;
++            this.diffluxSeenNavigation = this.navigation;
++            this.diffluxPluginControls = difflux.PluginSafety.pluginControls(this.moveControl, this.lookControl, this.jumpControl, this.navigation);
++        }
++        return this.diffluxPluginControls;
++    }
++    // Difflux end
++
+     public @Nullable LivingEntity getTargetUnchecked() {
+         return this.target;
+     }
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 6c44e6cc3fc30ceffb98cd8122f3078a3aac994c..42f1719094162cbfa08f1131af6596e9ca1f932b 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -83,7 +83,7 @@ public class Brain<E extends LivingEntity> {
+             Sensor<? super E> newSensor = (Sensor<? super E>)sensorType.create();
+             newSensor.randomlyDelayStart(randomSource);
+             this.sensors.put(sensorType, newSensor);
+-            if (difflux.PluginSafety.isUnsafePluginClass(newSensor.getClass())) this.diffluxPlugin = true; // Difflux
++            if (difflux.PluginSafety.isUnsafePluginObject(newSensor)) this.diffluxPlugin = true; // Difflux
+ 
+             for (MemoryModuleType<?> type : newSensor.requires()) {
+                 this.registerMemory(type);
+@@ -371,7 +371,7 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(pair.getFirst(), key -> Maps.newHashMap())
+                 .computeIfAbsent(activity, key -> Sets.newLinkedHashSet())
+                 .add(behavior);
+-            if (difflux.PluginSafety.isUnsafePluginClass(behavior.getClass())) this.diffluxPlugin = true; // Difflux
++            if (difflux.PluginSafety.isUnsafePluginObject(behavior)) this.diffluxPlugin = true; // Difflux
+         }
+     }
+ 
+diff --git a/net/minecraft/world/entity/ai/goal/WrappedGoal.java b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+index 69db0c51c1d19b685e8e7dd70bd6e6a323ba6ab9..b8ee3efd8839774f7dd584b9f751864c65d4803a 100644
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -11,7 +11,7 @@ public class WrappedGoal extends Goal {
+     public WrappedGoal(final int priority, final Goal goal) {
+         this.priority = priority;
+         this.goal = goal;
+-        this.diffluxPlugin = difflux.PluginSafety.isUnsafePluginClass(goal.getClass()); // Difflux
++        this.diffluxPlugin = difflux.PluginSafety.isUnsafePluginObject(goal); // Difflux - plugin goal, or a vanilla goal holding plugin code
+     }
+ 
+     private final boolean diffluxPlugin; // Difflux - goal class from a plugin that isn't island-safe: its calls stop the world
+diff --git a/net/minecraft/world/level/chunk/LevelChunk.java b/net/minecraft/world/level/chunk/LevelChunk.java
+index 6630b09544a81d1f8ae4d29f1ae71c0f18394f4d..79c94a9b1f144c9ff29f40328898abbf27563ed4 100644
+--- a/net/minecraft/world/level/chunk/LevelChunk.java
++++ b/net/minecraft/world/level/chunk/LevelChunk.java
+@@ -63,6 +63,7 @@ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkSystemLevelChunk, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk, ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk {
++    public volatile long diffluxReach = -1L; // Difflux - island that may read this chunk this tick (stamp << 32 | reachId), see difflux.Reach.mustStopRead
+     public difflux.Islands.Cell diffluxCell; // Difflux - cached island-grid cell // Paper - rewrite chunk system // Paper - get block chunk optimisation
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
+@@ -281,6 +282,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public BlockState getBlockStateFinal(final int x, final int y, final int z) {
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorld(() -> this.getBlockStateFinal(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
+         difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // Copied and modified from below
+         final int sectionIndex = this.getSectionIndex(y);
+@@ -349,6 +351,7 @@ public class LevelChunk extends ChunkAccess implements DebugValueSource, ca.spot
+     }
+ 
+     public FluidState getFluidState(final int x, final int y, final int z) {
++        if (difflux.Islands.PARALLEL && difflux.Reach.mustStopRead(this)) return difflux.Islands.stopTheWorld(() -> this.getFluidState(x, y, z)); // Difflux - a read past the island's limit runs with the world paused
+         difflux.Reach.readChunk(this.level, this.locX, this.locZ); // Difflux - -Ddifflux.checkReach
+         // try { // Paper start - Perf: Optimise Chunk#getFluid
+             int sectionIndex = this.getSectionIndex(y);

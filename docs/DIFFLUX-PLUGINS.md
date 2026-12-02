@@ -13,7 +13,9 @@ Bukkit API stay. This page says what that means for plugins and how to get full 
 | Commands | Unchanged: they run on the main thread. |
 | Folia schedulers (`getRegionScheduler`, `getEntityScheduler`, ...) | Work, as on Paper (tasks run on the main thread). |
 | Custom mob goals (Paper's `MobGoals` API) | Run with every island paused, like listeners. |
-| Custom entities, goals and brain behaviours added through NMS | Classes loaded by a plugin run with every island paused. |
+| Custom entities, goals and brain behaviours added through NMS | Run with every island paused if they are plugin code: a class from a plugin or from its libraries, or a vanilla goal or behaviour holding plugin code (a target predicate, for example; checked once when it is added). |
+| Movement, look or jump controls or navigation replaced through NMS | The mob ticks with every island paused while one of them is plugin code. |
+| Map renderers (`MapView.addRenderer`) | Maps in item frames that a plugin draws are sent from the main thread. |
 | `PlayerStatisticIncrementEvent` | Like other listeners; the statistic update around it runs with the world paused. |
 
 The cost: each listener call made from island code pauses the other islands for a moment (typically 20–80 µs).
@@ -44,11 +46,28 @@ Then your listeners run directly on the island thread, in parallel with other is
    same tick's end or the next tick, with the whole world available.
 3. **No blocking waits** on the main thread from a listener (`Future.get()` on a main-thread task deadlocks
    while islands run).
-4. **The thread is not Paper's "Server thread"** (for every plugin, island-safe or not). `Bukkit.isPrimaryThread()` is true, but a plugin that stored
+4. **Don't hold your own lock while firing an event** (or calling API that fires one) that other plugins listen to:
+   that event pauses the world, and if the running pause waits for your lock, Difflux has to run your pause inside
+   the other one (logged as "a pause was needed while holding a lock").
+5. **The thread is not Paper's "Server thread"** (for every plugin, island-safe or not). `Bukkit.isPrimaryThread()` is true, but a plugin that stored
    the main `Thread` at startup and compares against it, or keeps state in `ThreadLocal`s, sees a different thread.
 
 The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Name2` and
 `-Ddifflux.islandUnsafePlugins=Name3`.
+
+## For server owners: find and trust single listeners
+
+`/difflux` shows which plugins (`pausesByPlugin=`) and which events (`pausesByEvent=`) paused the world most since
+the start. If a plugin's listener for a frequent event only reads the event and the plugin's own settings, the
+server owner can trust just that listener:
+
+```
+-Ddifflux.islandSafeListeners=SomePlugin:BlockPhysicsEvent,OtherPlugin:CreatureSpawnEvent
+```
+
+The event name is the class name as `/difflux` prints it. The plugin's other listeners still pause the world. Only
+do this after reading the plugin's listener (or asking its author): a trusted listener that changes the world past
+its island, or shared plugin state without locks, breaks the same way an island-safe plugin would.
 
 ## What runs where
 

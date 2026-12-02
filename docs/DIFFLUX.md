@@ -24,15 +24,23 @@ conduits, long entity searches and paths (for example a mob with a raised follow
 chains that leave the island, lightning rods and structure searches. So does every plugin event listener and
 custom mob goal, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
 
-A block written or an entity added past the limit runs with the other islands paused too, and the place is logged
-once ("write past the island's limit"): that means a long reach that isn't guarded where it starts. Reads past the
-limit are only checked with `-Ddifflux.checkReach=true`, which logs every block, entity or chunk access that leaves these limits without a pause.
-It is slow and meant for testing.
+A block read, a block written or an entity added past the limit runs with the other islands paused too, and the
+place is logged once ("read past the island's limit" or "write past ..."): that means a long reach that isn't
+guarded where it starts. The same goes for an entity whose target, owner or leash holder is past the limit (or in
+another world): it ticks with the other islands paused, because its tick reads that entity (an ender pearl even
+moves its thrower). `-Ddifflux.checkReach=true` also logs entity moves and other accesses past the limits; it is
+slow and meant for testing.
 
-A pause can't deadlock on a lock: a thread blocked on a lock that the pausing thread holds (or a thread waiting for
-its own pause) counts as paused. If an island fails, the others stop at their next safe point and the server crashes
-with the error, as Paper does. The server log at shutdown names the plugins whose listeners paused the world most
-(`pausesByPlugin=`).
+A pause can't deadlock on a lock: a thread waiting for a lock (a `synchronized` monitor or a
+`java.util.concurrent` lock) held by the pausing thread, by a thread waiting for its own pause, by a parked thread or
+by another thread stuck that way counts as paused. If the running pause itself waits for a lock held by a thread
+that is waiting to pause (code that fires an event while holding a lock), that thread's work runs inside the running
+pause, and the place is logged once. A pause that still waits 5 seconds logs what the other island threads are
+doing. If an island fails, the others stop at their next safe point and the server crashes with the
+error, as Paper does.
+
+`/difflux` (ops) shows the island and pause counters since the start, including the plugins and events that paused
+the world most (`pausesByPlugin=`, `pausesByEvent=`). The server log prints the same line at shutdown.
 
 The main thread still runs player actions, commands, scheduler tasks, chunk loading, entity tracking, weather
 and time, between island phases.
@@ -49,8 +57,12 @@ and time, between island phases.
 | `difflux.islandCellShift` | `3` | island grid cell = 2^n chunks (8 chunks = 128 blocks), 3 to 8 |
 | `difflux.checkerMinChunks` / `MinEntities` / `MinBlockEntities` | 64 / 256 / 512 | when an island is big enough to split |
 | `difflux.islandSafePlugins` / `islandUnsafePlugins` | – | override a plugin's island-safe flag |
+| `difflux.islandSafeListeners` | – | `Plugin:Event,...`: trust one plugin's listeners for one event, see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md) |
 | `difflux.trustFoliaPlugins` | `false` | `true` = plugins with `folia-supported: true` count as island-safe |
+| `difflux.checkReads` | `true` | `false` = block and fluid reads past the limit are not checked |
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
+| `difflux.slowStopMillis` | 5000 | a pause that waits this long logs the other island threads' stacks |
+| `difflux.fuzz` | `false` | island threads wait for random short moments (testing races; results must not change) |
 | `difflux.profileStw` | `false` | print the top sources of world pauses at shutdown |
 | `difflux.splitSpawn` | `true` | search spawn spots of a crowded island on several cores |
 | `difflux.stwSpinNanos` | 50000 | longest spin of a thread waiting for a pause; parked threads spin about as long as recent pauses lasted. `0` = never spin (CPU-limited hosts) |
@@ -85,6 +97,15 @@ Difflux is not 1:1 Paper. What can differ:
   own event while holding a lock, one normal plugin that listens to it and to statistic changes and adds an NMS goal
   to every mob. 88,011 events and 573 statistic events in 1,800 ticks, the plugin's goal never ran on two threads at
   once, no hang. 0.2.3 froze on the same test.
+- **Locks across pauses** (0.2.5, `benchkit/probe`, 100 players on bases 2,048 blocks apart): the island-safe plugin
+  also fires its event while holding a `ReentrantLock` and a chain of two locks. About 195,000 events per run, about
+  2,000 of them found the lock taken by another island, no hang, also with `-Ddifflux.fuzz=true`. 0.2.4 hung after a
+  few seconds; the first 0.2.5 build too (a pause waiting for a lock held by a thread waiting for that pause).
+- **Chaos plugin** (0.2.5, `benchkit/probe/chaos`, busy town, 3,000 ticks, also with fuzz): random far teleports,
+  block changes, spawns, removals, explosions, team changes and far targets and leashes from events, plus plugin code
+  in vanilla goals, look controls and a map renderer. No errors, every part of the plugin ran on one thread at a time
+  (as on Paper). About 7 reads per tick went past a limit (mobs the plugin moved mid-tick) and ran paused.
+- **Timing with fuzz** (0.2.5): 11,590 lines equal to Paper with `-Ddifflux.fuzz=true` too.
 - **Redstone, hopper and fluid counts:** clocks, hopper loops with comparators, observer/piston clocks,
   dropper lines and a water channel at six sites, 2,822 ticks: all 190 counters (every redstone power change by
   block type and level, hopper item moves, piston pushes, water flow events, chest contents) are identical to

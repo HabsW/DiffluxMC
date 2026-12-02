@@ -44,13 +44,22 @@ git -C diffluence-server/src/minecraft/java commit -am "My feature"
 ```bash
 cd benchkit && scripts/build.sh                         # bots + plugin against the stock Paper extraction
 scripts/run-busy.sh mylabel stock                       # one busy-100 run on stock Paper
-DIFFLUENCE_JAR=../dist/difflux-26.3-0.2.3.jar scripts/run-busy.sh mylabel diffluence
+DIFFLUENCE_JAR=../dist/difflux-26.3-0.2.5.jar scripts/run-busy.sh mylabel diffluence
 scripts/campaign.sh specs/busy100.spec 3               # interleaved repeats of a spec
 python3 scripts/paired.py runs/busy <campaign tag>      # paired comparison
-specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.2.3.jar   # exact redstone/hopper counters
-specs/timing-parity.sh t1 stock new=../dist/difflux-26.3-0.2.3.jar         # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
-specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.2.3.jar 2                  # farm output vs Paper
+specs/redstone-parity.sh rp1 stock difflux=../dist/difflux-26.3-0.2.5.jar   # exact redstone/hopper counters
+specs/timing-parity.sh t1 stock new=../dist/difflux-26.3-0.2.5.jar         # piston/TNT/falling block timing, then: diff runs/timing-t1-stock.tsv runs/timing-t1-new.tsv
+specs/farm-parity.sh fp1 ../dist/difflux-26.3-0.2.5.jar 2                  # farm output vs Paper
 ```
+
+Plugin tests in `benchkit/probe` (build each folder into a jar with `javac` against the server jar, as the bench
+plugin): `safe` is an island-safe plugin that fires its own event while holding a monitor, a `ReentrantLock` and a
+chain of two locks; `unsafe` is a normal plugin that listens to it and to statistic changes and adds an NMS goal to
+every mob; `chaos` is a normal plugin that does random world-wide actions from events and puts its code into vanilla
+goals, look controls and a map renderer. Run them with `PLUGINS_DIR` on a world with far-apart bases
+(`-Dbench.spread=2048`); the files they write (`-Dprobe.out`, `-Dchaos.out`) must show no counter above 1 for
+"MaxConcurrent", and the server must not hang. `-Ddifflux.fuzz=true` adds random short waits on the island threads;
+the timing and redstone tests must still match Paper with it.
 
 Data (jars, extraction caches, world templates, plugin jars) lives in `$BENCH_DATA` (default `benchkit/data`,
 not committed); runs go to `benchkit/runs`. Put the official `paper-26.3-263.jar` into `$BENCH_DATA/jars/`;

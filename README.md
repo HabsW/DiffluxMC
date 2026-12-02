@@ -12,13 +12,15 @@ stay, so normal plugins keep working, and farms and redstone timing were tested 
 
 ## Download
 
-**[Download difflux-26.3-0.2.4.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.4/difflux-26.3-0.2.4.jar)**
+**[Download difflux-26.3-0.2.5.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.5/difflux-26.3-0.2.5.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-Update from any older version. Before 0.2.4 a plugin listening to statistic changes could freeze the server.
+Update from any older version. Before 0.2.5 island code could read blocks or entities in an area ticking on
+another core, and plugin code inside mob AI could run on several threads. Before 0.2.4 a plugin listening to
+statistic changes could freeze the server.
 Before 0.2.3 pistons, TNT and falling blocks were one tick late compared to Paper
 (short pulses into sticky pistons could end differently). Before 0.2.2 code could reach into an area that was
 ticking on another core. Before 0.2.1 memory grew while players explored and mob farms in busy areas were halved.
@@ -30,7 +32,7 @@ ticking on another core. Before 0.2.1 memory grew while players explored and mob
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.4.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.5.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are. To go back, start the Paper jar again.
