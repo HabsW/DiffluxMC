@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Wed, 2 Dec 2026 23:20:19 +0100
+Subject: [PATCH] Difflux: far links from brain memories, hurt-by and owners;
+ plugin code tracking
+
+
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 42f1719094162cbfa08f1131af6596e9ca1f932b..1910aba139c27b508278296bfad4e81c2db61387 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -38,6 +38,10 @@ import org.jspecify.annotations.Nullable;
+ public class Brain<E extends LivingEntity> {
+     private static final int SCHEDULE_UPDATE_DELAY = 20;
+     private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = Maps.newHashMap();
++
++    public java.util.Collection<MemorySlot<?>> diffluxMemorySlots() { // Difflux - far-link check (difflux.Reach.linksFar)
++        return this.memories.values();
++    }
+     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = Maps.newLinkedHashMap();
+     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = Maps.newTreeMap();
+     private @Nullable EnvironmentAttribute<Activity> schedule;

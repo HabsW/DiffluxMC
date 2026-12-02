@@ -55,6 +55,19 @@ Then your listeners run directly on the island thread, in parallel with other is
 The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Name2` and
 `-Ddifflux.islandUnsafePlugins=Name3`.
 
+## Shared plugin lock (opt-in, `-Ddifflux.pluginLock=true`)
+
+By default every listener of a plugin that isn't island-safe pauses the world. With the shared plugin lock, these
+listeners run on the island thread that fired the event, one at a time (all such plugin code shares one lock), while
+the other islands keep ticking. The world pauses only when the plugin code reaches past its island: a block, block
+entity or entity there (through the Bukkit API), a whole world's entity list, or anything Paper checks the thread
+for (teleports, chunk access, entity spawning). That pause lasts until the end of the current unit of work, so the
+rest of the plugin code sees a paused world as before. `/difflux` shows `pluginRuns`, `pluginWaits` and
+`escalations`.
+
+What isn't covered: a plugin that keeps Minecraft (NMS) entities and reads or changes them directly while they are
+in another island. Plugins that go through the Bukkit API are covered. This mode is new; try it on a test copy.
+
 ## For server owners: find and trust single listeners
 
 `/difflux` shows which plugins (`pausesByPlugin=`) and which events (`pausesByEvent=`) paused the world most since

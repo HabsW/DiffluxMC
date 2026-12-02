@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.7 (Paper 26.3 build 273)
+
+- New, opt-in: `-Ddifflux.pluginLock=true` runs listeners of plugins that aren't island-safe on the island thread
+  under one shared lock instead of pausing the world. Plugin code still runs one call at a time; it pauses the world
+  only when it reaches past its island (a far block, block entity or entity, a whole world's entity list, anything
+  Paper checks the thread for), and that pause lasts to the end of the unit of work
+- Far-link checks also cover brain memories (attack, avoid and hurt-by targets of wardens, piglins, villagers and
+  others), the last attacker and attacked mob, and the owners of TNT, evoker fangs, effect clouds and vexes
+- Waiting for the spawn lock no longer ends a kept pause
+
 ## 0.2.6 (Paper 26.3 build 273)
 
 - A pause for a read or write past an island's limit now lasts until the end of that unit of work (one entity, one
