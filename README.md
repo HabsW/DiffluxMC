@@ -158,7 +158,7 @@ The jar ends up in `dist/`. Patch workflow, parity tests and the benchmark kit:
 
 ## What to test next
 
-- Real players and long uptimes (days, not hours; memory checked over 30 minutes so far)
+- Real players and long uptimes (days, not hours; the longest test so far was 2 hours with 40 plugins)
 - More farm designs: raid farms, gold farms through portals, item sorters, chunk loaders
 - Real players with big plugin setups (40 plugins tested with bots so far)
 - Player handling on several cores (about 14% of the tick is still single-threaded)

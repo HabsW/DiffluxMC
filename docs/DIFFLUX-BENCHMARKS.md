@@ -102,6 +102,9 @@ With the 40 plugins, ticks over 50 ms: Paper 2,400 of 2,400, Difflux 958, with t
 cores (Paper), 3.22 (Difflux), 3.21 (lock). The plugin lock is the default since 0.2.9. The only errors in the logs
 were Skript's update check (GitHub answered 403), on Paper too.
 
+2 hours of busy-100 with the 40 plugins and the plugin lock (0.2.8): 45.8 ms mean, p99 56.8 ms, 20.0 TPS, no errors
+besides plugin update checks. Heap after young GC 2.94 GB at 10-20 minutes, 3.00 GB in the last 10 minutes, no full GC.
+
 200 players on bases far apart ran out of memory at 6 GB on every server (Paper, Leaf, Difflux, Diffract), so that
 workload isn't in this session.
 
