@@ -88,6 +88,23 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.8 (same session, 2 runs each, 2026-12-03)
+
+Paper 26.3 build 273, Difflux 0.2.8, 6 GB heap (2 GB on 2 cores), 1,200 warmup and 2,400 measured ticks.
+
+| | Paper | Difflux | Difflux, plugin lock on |
+|---|---|---|---|
+| busy-100 | 61.9 ms, p99 75.8 ms | 18.5 ms, p99 25.1 ms | |
+| busy-100 with the 40 plugins below | 111.1 ms, p99 128.9 ms | 49.9 ms, p99 61.6 ms | 47.3 ms, p99 59.0 ms |
+| 10 players, 2 weak cores (low2) | 21.7 ms, p99 34.9 ms | 17.1 ms, p99 33.5 ms | |
+
+With the 40 plugins, ticks over 50 ms: Paper 2,400 of 2,400, Difflux 958, with the plugin lock 408. Process CPU 1.57
+cores (Paper), 3.22 (Difflux), 3.21 (lock). The plugin lock is the default since 0.2.9. The only errors in the logs
+were Skript's update check (GitHub answered 403), on Paper too.
+
+200 players on bases far apart ran out of memory at 6 GB on every server (Paper, Leaf, Difflux, Diffract), so that
+workload isn't in this session.
+
 ### 0.2.5 vs 0.2.4 (same session, 1 run each, 2026-12-02)
 
 busy-100: 0.2.4 18.2 ms, 0.2.5 18.5 ms. The read check alone, measured earlier the same day (2 runs each): 19.4 ms

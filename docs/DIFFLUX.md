@@ -21,8 +21,9 @@ same chunk. Inside a checkerboard the limits are smaller (a sub-area reads up to
 changes things up to 16 blocks past it). Whatever reaches further briefly pauses all other islands and then runs
 alone, as on Paper: teleports, portals, command blocks, chunk loads, the Locator Bar, raid bells, beacons and
 conduits, long entity searches and paths (for example a mob with a raised follow range), big explosions, piston
-chains that leave the island, lightning rods and structure searches. So does every plugin event listener and
-custom mob goal, unless the plugin is marked island-safe (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
+chains that leave the island, lightning rods and structure searches. Plugin listeners and custom mob goals run one
+at a time under a shared lock and pause the world when they reach past their island; plugin code at the Minecraft
+(NMS) level always runs paused (see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md)).
 
 A block, fluid, block entity or heightmap read, a block written or an entity added past the limit runs with the
 other islands paused too, and that pause lasts until the end of the current unit of work (one entity, one block
@@ -47,8 +48,23 @@ error, as Paper does.
 
 What Difflux can't trace: a wait on something without an owner (a semaphore, a latch, a future, a shared read lock,
 a plain `wait()`) in vanilla or plugin code on an island thread. A pause that hangs on one is logged after 5 seconds
-with the stacks of the island threads; making every such wait pause-aware would mean changing the JDK's own
-classes. None has shown up in the tests. Island code never waits for the main thread or another island; plugin code
+with the stacks of the island threads; after 10 seconds it goes on anyway and the server ticks single-threaded until
+restart, so it can't freeze. Making every such wait pause-aware would mean changing the JDK's own classes. None has
+shown up in the tests.
+
+## Falling back to one thread
+
+- An exception in island code no longer crashes the server: it is logged, the island's scheduled ticks that didn't
+  run yet run next tick, and the server ticks single-threaded until restart. `-Ddifflux.onFailure=crash` crashes
+  as Paper does.
+- A pause stuck for 10 seconds (see above): single-threaded until restart.
+- A pause handoff (code that fires an event while holding a lock a running pause waits for), or pauses taking more
+  than 85% of the multicore part of the tick for 600 ticks: single-threaded for 10 minutes.
+  `-Ddifflux.autoFallback=false` turns these spells off.
+
+`/difflux` shows why (`fallback=`), and how much of the tick runs on one thread: `tickMs` (average tick),
+`multicoreMs` (the part ticked on several cores, without pauses), `pausedMs` and `singleThreaded` (the rest, in
+percent of the tick). Island code never waits for the main thread or another island; plugin code
 that blocks on a main-thread task deadlocks as it would on Paper's main thread.
 
 `/difflux` (ops) shows the island and pause counters since the start, including the plugins and events that paused
@@ -72,7 +88,9 @@ and time, between island phases.
 | `difflux.islandSafeListeners` | – | `Plugin:Event,...`: trust one plugin's listeners for one event, see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md) |
 | `difflux.trustFoliaPlugins` | `false` | `true` = plugins with `folia-supported: true` count as island-safe |
 | `difflux.checkReads` | `true` | `false` = block, fluid, block entity and heightmap reads past the limit are not checked |
-| `difflux.pluginLock` | `false` | `true` = plugin listeners run under one shared lock on the island threads instead of pausing the world; see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md) |
+| `difflux.pluginLock` | `true` | `false` = plugin listeners of plugins that aren't island-safe pause the world instead of running under one shared lock on the island threads; see [DIFFLUX-PLUGINS.md](DIFFLUX-PLUGINS.md) |
+| `difflux.onFailure` | `serial` | `crash` = an exception in island code crashes the server as on Paper |
+| `difflux.autoFallback` | `true` | `false` = no single-threaded spells after handoffs or pause-heavy ticks |
 | `difflux.keepPauses` | `true` | `false` = a pause for a far read or write ends right after it, not at the end of the unit of work |
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
 | `difflux.slowStopMillis` | 5000 | a pause that waits this long logs the other island threads' stacks |

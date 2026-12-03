@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.9 (Paper 26.3 build 273)
+
+- The shared plugin lock is on by default (`-Ddifflux.pluginLock=false` turns it off): with 100 players and 40
+  plugins 5% faster than pausing the world for every listener, with half as many ticks over 50 ms
+- An exception in island code no longer crashes the server: it is logged and the server ticks single-threaded
+  (`-Ddifflux.onFailure=crash` keeps Paper's behaviour); the island's remaining scheduled ticks run next tick
+- A pause that waits 10 seconds for something it can't trace goes on and the server ticks single-threaded, instead
+  of freezing; pause handoffs and pause-heavy ticks switch to single-threaded for 10 minutes
+- `/difflux` shows the average tick, the multicore part, the paused part, the single-threaded share and why the
+  server fell back to one thread
+- Plugin code at the Minecraft (NMS) level (custom entities, NMS goals, brains, replaced controls) runs paused again,
+  also with the plugin lock; Bukkit-level plugin code (listeners, MobGoals, statistics) keeps the lock
+- Plugin code changing a far entity through Minecraft's methods (health, damage, target, riding) pauses first; a far
+  target set by a listener makes the rest of the unit run paused
+- README: current numbers, "Don't use this if", going back to Paper; plugin compatibility table
+
 ## 0.2.8 (Paper 26.3 build 273)
 
 - Shared plugin lock (`-Ddifflux.pluginLock=true`): also covers plugin mob goals (NMS and Paper's MobGoals), brain

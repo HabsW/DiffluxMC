@@ -1,0 +1,128 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: HabsW <241535664+HabsW@users.noreply.github.com>
+Date: Thu, 3 Dec 2026 08:21:44 +0100
+Subject: [PATCH] Difflux: NMS plugin code paused again, far entity changes
+ checked, link recheck after setTarget
+
+
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 7d5a654412e9729324e88fdfe19b0f5acd60b082..e37da292922f3d96733f48daf0757cc3b6b48a6a 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -3407,6 +3407,7 @@ public abstract class Entity
+     }
+ 
+     public boolean startRiding(final Entity entityToRide, final boolean force, final boolean sendEventAndTriggers) {
++        difflux.PluginSafety.claimed(this); difflux.PluginSafety.claimed(entityToRide); // Difflux - plugin code mounting far entities pauses the world first
+         if (entityToRide == this.vehicle || entityToRide.level != this.level) { // Paper - Ensure entity passenger world matches ridden entity (bad plugins)
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
+index b142644ad5d7b8e90f3092189359d0115117a65b..b82190ef6a2c62db258d177ebeae371eef14cfa7 100644
+--- a/net/minecraft/world/entity/LivingEntity.java
++++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -1397,6 +1397,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     // Paper start - Check for NaN
+     public void setHealth(float health, final boolean clamp) { // Paper - Fix MC-17876 - add clamp parameter
++        difflux.PluginSafety.claimed(this); // Difflux - plugin code changing a far entity pauses the world first
+         if (Float.isNaN(health)) { health = getMaxHealth(); if (this.valid) {
+             System.err.println("[NAN-HEALTH] " + getScoreboardName() + " had NaN health set");
+         } } // Paper end - Check for NaN
+@@ -1440,6 +1441,7 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+ 
+     @Override
+     public boolean hurtServer(final ServerLevel level, final DamageSource source, float damage) {
++        difflux.PluginSafety.claimed(this); // Difflux - plugin code hurting a far entity pauses the world first
+         if (this.isInvulnerableTo(level, source)) {
+             return false;
+         }
+diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
+index 688748c281874b3ae57b939f6c31342f0335c17f..a7cf97e24eeac407ee61343258e77307fe7ac45a 100644
+--- a/net/minecraft/world/entity/Mob.java
++++ b/net/minecraft/world/entity/Mob.java
+@@ -300,6 +300,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+     }
+ 
+     public boolean setTarget(@Nullable LivingEntity target, EntityTargetEvent.@Nullable TargetReason reason) {
++        difflux.PluginSafety.claimed(this); // Difflux - plugin code changing a far mob pauses the world first
+         LivingEntity currentTarget = this.getTargetUnchecked();
+         if (Objects.equals(currentTarget, target)) {
+             return false;
+@@ -331,6 +332,7 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+             }
+         }
+         this.target = target;
++        if (target != null && difflux.Islands.PARALLEL) difflux.PluginSafety.recheckLinks(this); // Difflux - a far target (set by a plugin, for example): the rest of the unit runs paused
+         return true;
+         // CraftBukkit end
+     }
+diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
+index 82763c0c3e2c3a9c90ec7859f5eb5ec4a8bf0973..1affad644eda8bd6ac236df249d92e2acbf87100 100644
+--- a/net/minecraft/world/entity/ai/Brain.java
++++ b/net/minecraft/world/entity/ai/Brain.java
+@@ -391,7 +391,7 @@ public class Brain<E extends LivingEntity> {
+     }
+ 
+     public void tick(final ServerLevel level, final E body) {
+-        if (this.diffluxPlugin && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock()) { difflux.PluginSafety.isolateRun(() -> this.tick(level, body)); return; } // Difflux
++        if (this.diffluxPlugin && difflux.Islands.mustStop()) { difflux.Islands.stopTheWorldRun(() -> this.tick(level, body)); return; } // plugin code at the NMS level: always paused // Difflux
+         this.forgetOutdatedMemories();
+         this.tickSensors(level, body);
+         this.startEachNonRunningBehavior(level, body);
+diff --git a/net/minecraft/world/entity/ai/goal/WrappedGoal.java b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+index 8b915ec7ce56654657ce4b7fbcef1eee442fab03..b8ee3efd8839774f7dd584b9f751864c65d4803a 100644
+--- a/net/minecraft/world/entity/ai/goal/WrappedGoal.java
++++ b/net/minecraft/world/entity/ai/goal/WrappedGoal.java
+@@ -17,7 +17,7 @@ public class WrappedGoal extends Goal {
+     private final boolean diffluxPlugin; // Difflux - goal class from a plugin that isn't island-safe: its calls stop the world
+ 
+     private boolean diffluxStop() {
+-        return this.diffluxPlugin && difflux.Islands.mustStop() && !difflux.Islands.holdsPluginLock();
++        return this.diffluxPlugin && difflux.Islands.mustStop();
+     }
+ 
+     public boolean canBeReplacedBy(final WrappedGoal goal) {
+@@ -26,13 +26,13 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public boolean canUse() {
+-        if (this.diffluxStop()) return difflux.PluginSafety.isolate(this.goal::canUse); // Difflux
++        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canUse); // Difflux
+         return this.goal.canUse();
+     }
+ 
+     @Override
+     public boolean canContinueToUse() {
+-        if (this.diffluxStop()) return difflux.PluginSafety.isolate(this.goal::canContinueToUse); // Difflux
++        if (this.diffluxStop()) return difflux.Islands.stopTheWorld(this.goal::canContinueToUse); // Difflux
+         return this.goal.canContinueToUse();
+     }
+ 
+@@ -45,7 +45,7 @@ public class WrappedGoal extends Goal {
+     public void start() {
+         if (!this.isRunning) {
+             this.isRunning = true;
+-            if (this.diffluxStop()) difflux.PluginSafety.isolateRun(this.goal::start); else // Difflux
++            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::start); else // Difflux
+             this.goal.start();
+         }
+     }
+@@ -54,7 +54,7 @@ public class WrappedGoal extends Goal {
+     public void stop() {
+         if (this.isRunning) {
+             this.isRunning = false;
+-            if (this.diffluxStop()) difflux.PluginSafety.isolateRun(this.goal::stop); else // Difflux
++            if (this.diffluxStop()) difflux.Islands.stopTheWorldRun(this.goal::stop); else // Difflux
+             this.goal.stop();
+         }
+     }
+@@ -71,7 +71,7 @@ public class WrappedGoal extends Goal {
+ 
+     @Override
+     public void tick() {
+-        if (this.diffluxStop()) { difflux.PluginSafety.isolateRun(this.goal::tick); return; } // Difflux
++        if (this.diffluxStop()) { difflux.Islands.stopTheWorldRun(this.goal::tick); return; } // Difflux
+         this.goal.tick();
+     }
+ 

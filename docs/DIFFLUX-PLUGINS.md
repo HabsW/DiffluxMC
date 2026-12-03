@@ -7,19 +7,19 @@ Bukkit API stay. This page says what that means for plugins and how to get full 
 
 | You use | On Difflux |
 |---|---|
-| Event listeners | Run with every island paused, on the thread that fired the event. They see a still world, as on Paper. `Bukkit.isPrimaryThread()` is true. |
+| Event listeners | Run on the thread that fired the event, one plugin call at a time (one shared lock), while the other islands keep ticking. Anything past the island (a far block or entity, a world's entity list, teleports, chunk access) pauses the world first, so they see the world as on Paper. `Bukkit.isPrimaryThread()` is true. |
 | `BukkitScheduler` (`runTask`, `runTaskTimer`, ...) | Unchanged: tasks run on the main thread between island phases, with the whole world to themselves. |
 | Async tasks | Unchanged. World access from async tasks is unsafe on Difflux exactly as on Paper. |
 | Commands | Unchanged: they run on the main thread. |
 | Folia schedulers (`getRegionScheduler`, `getEntityScheduler`, ...) | Work, as on Paper (tasks run on the main thread). |
-| Custom mob goals (Paper's `MobGoals` API) | Run with every island paused, like listeners. |
+| Custom mob goals (Paper's `MobGoals` API) | Like listeners. |
 | Custom entities, goals and brain behaviours added through NMS | Run with every island paused if they are plugin code: a class from a plugin or from its libraries, or a vanilla goal or behaviour holding plugin code (a target predicate, or a list of plugin objects; checked once when it is added). |
 | Movement, look or jump controls or navigation replaced through NMS | The mob ticks with every island paused while one of them is plugin code. |
 | Map renderers (`MapView.addRenderer`) | Maps in item frames that a plugin draws are sent from the main thread. |
-| `PlayerStatisticIncrementEvent` | Like other listeners; the statistic update around it runs with the world paused. |
+| `PlayerStatisticIncrementEvent` | Like other listeners, together with the statistic update around it. |
 
-The cost: each listener call made from island code pauses the other islands for a moment (typically 20–80 µs).
-A plugin that listens to very frequent events (`BlockPhysicsEvent`, `EntityMoveEvent`, `InventoryMoveItemEvent`,
+The cost: plugin code reached from island threads runs one call at a time, and each call that reaches past its
+island pauses the other islands for a moment (typically 20–80 µs). A plugin that listens to very frequent events (`BlockPhysicsEvent`, `EntityMoveEvent`, `InventoryMoveItemEvent`,
 `BlockFromToEvent`, `BlockRedstoneEvent`) slows Difflux down towards Paper's single-thread speed while it is
 installed. It is still correct.
 
@@ -57,23 +57,56 @@ the island's limit, or a whole world's entity list, pauses the world first. You 
 The server owner can override per plugin: `-Ddifflux.islandSafePlugins=Name1,Name2` and
 `-Ddifflux.islandUnsafePlugins=Name3`.
 
-## Shared plugin lock (opt-in, `-Ddifflux.pluginLock=true`)
+## Shared plugin lock (default since 0.2.9)
 
-By default every listener of a plugin that isn't island-safe pauses the world. With the shared plugin lock, these
-listeners, and the plugin's mob goals (NMS or Paper's MobGoals), brain behaviours, custom entities, replaced mob
-controls and statistic listeners, run on the island thread that reached them, one at a time (all such plugin code
-shares one lock), while the other islands keep ticking. The world pauses only when the plugin code reaches past its island: a block, block
+Listeners of plugins that aren't island-safe, goals added through Paper's MobGoals API and statistic listeners run on the island thread that reached
+them, one at a time (all such plugin code shares one lock), while the other islands keep ticking. Plugin code at the
+Minecraft (NMS) level (custom entities, NMS goals, brain behaviours, replaced mob controls) always runs with the
+world paused: it reads and changes entities directly, past any ownership check. The world pauses only when the plugin code reaches past its island: a block, block
 entity or entity there (through the Bukkit API), a whole world's entity list, or anything Paper checks the thread
 for (teleports, chunk access, entity spawning). That pause lasts until the end of the current unit of work, so the
 rest of the plugin code sees a paused world as before. A pause started by plugin code ends when that plugin code
 returns. `/difflux` shows `pluginRuns`, `pluginWaits`, `pluginHandoffs` and `escalations`.
 
-One case breaks "one at a time": if the code that fires an event holds a lock, and the plugin code running at that
-moment waits for that lock, the second call runs anyway (the first one can't go on before it). The two calls then
-interleave, never run at the same moment, and the place is logged once.
+Two cases let plugin calls interleave (never run at the same moment): plugin code that waits at a Bukkit call for
+the world to pause, while another island's listener runs inside that pause (the same shape as an event fired from
+inside a listener on Paper); and code that fires an event while holding a lock the running plugin code waits for
+(the second call runs anyway, since the first can't go on; logged once, and the server ticks single-threaded for 10
+minutes). Plugin code that changes a far entity through Minecraft's own methods (health, damage, target, riding) is
+checked too; a far target set by a listener makes the rest of that unit of work run paused. Raw reads of a far
+entity's fields from NMS code are not checked.
 
 What isn't covered: a plugin that keeps Minecraft (NMS) entities and reads or changes them directly while they are
-in another island. Plugins that go through the Bukkit API are covered. This mode is new; try it on a test copy.
+in another island. Plugins that go through the Bukkit API are covered.
+
+With 100 players and 40 plugins the lock ran 5% faster than pausing the world for every listener (47.3 ms vs
+49.9 ms mean tick) and had half as many ticks over 50 ms. `-Ddifflux.pluginLock=false` goes back to pausing the world
+for every listener of a plugin that isn't island-safe (0.2.8 and older did that by default).
+
+## Tested plugins
+
+All of these loaded on Difflux, Diffract and Paper with 100 bot players, and logged the same errors and warnings as
+on Paper (Essentials warns about the server version, CoreProtect turns itself off on 26.3 on Paper too, DiscordSRV
+wants a bot token). "Frequent events" means it listens to events that fire very often; its listeners then run one
+at a time and pause the world when they reach past their island (slower, still correct).
+
+| Plugin | Works | Notes |
+|---|---|---|
+| LuckPerms 5.5 | yes | |
+| EssentialsX 2.22 | yes | |
+| WorldEdit 7.4 | yes | big edits run on the main thread, as on Paper |
+| WorldGuard 7.0 | yes | frequent events (block physics, fluid flow, hopper moves, spawns) |
+| CoreProtect 24.1 | (disables itself on 26.3, also on Paper) | |
+| PlaceholderAPI 2.12 | yes | |
+| ViaVersion / ViaBackwards / ViaRewind | yes | |
+| Multiverse-Core 5.8 / Inventories 5.3 | yes | frequent events (entity spawns, regain health) |
+| GriefPrevention 16.18 | yes | some frequent events |
+| TAB 6.2 / DecentHolograms / FancyHolograms / FancyNpcs | yes | |
+| Chunky / ChunkyBorder | yes | |
+| DiscordSRV / Geyser / SkinsRestorer / Simple Voice Chat | yes | |
+| Skript 2.17 | yes | scripts can listen to frequent events |
+| BlueMap 5.29 | yes | |
+| Vault, ProtocolLib | not tested yet | |
 
 ## For server owners: find and trust single listeners
 
@@ -92,8 +125,9 @@ follow the island-safe rules above while the rest of the plugin doesn't:
 
 ```yaml
 difflux-island-safe-events: [BlockPhysicsEvent, InventoryMoveItemEvent]
-``` Only
-do this after reading the plugin's listener (or asking its author): a trusted listener that changes the world past
+```
+
+Only do this after reading the plugin's listener (or asking its author): a trusted listener that changes the world past
 its island, or shared plugin state without locks, breaks the same way an island-safe plugin would.
 
 ## What runs where
@@ -102,10 +136,9 @@ its island, or shared plugin state without locks, breaks the same way an island-
   chunk loading, entity tracking, weather/time, raids' wave logic, joins/quits.
 - **Island threads, in parallel:** scheduled block/fluid ticks (redstone, water/lava), random ticks (crops,
   growth), natural spawning, block events (pistons, note blocks), entities, block entities (hoppers, furnaces).
-  Events fired from here are the ones that pause other islands for non-island-safe plugins.
+  Plugin code reached from here runs under the shared lock (or in parallel if the plugin is island-safe).
 - Inside one very busy island, Difflux additionally splits chunk ticks and entity ticks into a checkerboard of
-  sub-areas. While that runs, **every** listener (island-safe or not) is called with the world paused, so you never
-  see two threads inside one island.
+  sub-areas. The same rules apply there, with the sub-area as the limit.
 
 ## Not supported
 
