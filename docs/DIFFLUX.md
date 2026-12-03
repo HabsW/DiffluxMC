@@ -42,29 +42,38 @@ A pause can't deadlock on a lock: a thread waiting for a lock (a `synchronized` 
 `java.util.concurrent` lock) held by the pausing thread, by a thread waiting for its own pause, by a parked thread or
 by another thread stuck that way counts as paused. If the running pause itself waits for a lock held by a thread
 that is waiting to pause (code that fires an event while holding a lock), that thread's work runs inside the running
-pause, and the place is logged once. A pause that still waits 5 seconds logs what the other island threads are
-doing. If an island fails, the others stop at their next safe point and the server crashes with the
-error, as Paper does.
+pause, and the place is logged once. A thread that runs on while another thread holds the pause (after such a
+handoff, or when a thread waiting in the middle of its work holds a lock the pause needs) parks again at its next
+block or entity access, so the two don't keep running side by side. A pause that still waits 5 seconds logs what
+the other island threads are doing, and again every minute.
 
 What Difflux can't trace: a wait on something without an owner (a semaphore, a latch, a future, a shared read lock,
-a plain `wait()`) in vanilla or plugin code on an island thread. A pause that hangs on one is logged after 5 seconds
-with the stacks of the island threads; after 10 seconds it goes on anyway and the server ticks single-threaded until
-restart, so it can't freeze. Making every such wait pause-aware would mean changing the JDK's own classes. None has
-shown up in the tests.
+a plain `wait()`) in vanilla or plugin code on an island thread. A thread that is still running (slow plugin code, a
+database call) is waited for as long as it takes, as Paper's tick would wait for it. If every thread left has been
+waiting on something untraceable for 10 seconds, the pause goes on anyway and the server ticks single-threaded
+until restart, so it can't freeze; those threads park at their next block or entity access once they wake up.
+Making every such wait pause-aware would mean changing the JDK's own classes and every plugin. None has shown up in
+the tests.
 
 ## Falling back to one thread
 
-- An exception in island code no longer crashes the server: it is logged, the island's scheduled ticks that didn't
-  run yet run next tick, and the server ticks single-threaded until restart. `-Ddifflux.onFailure=crash` crashes
-  as Paper does.
-- A pause stuck for 10 seconds (see above): single-threaded until restart.
+- An exception in island code doesn't crash the server: it is logged, the island's scheduled ticks that didn't run
+  yet run next tick, and that world ticks single-threaded until restart (the other worlds keep their islands).
+  `-Ddifflux.onFailure=crash` crashes as Paper does.
+- A pause stuck for 10 seconds (see above): the whole server single-threaded until restart.
 - A pause handoff (code that fires an event while holding a lock a running pause waits for), or pauses taking more
   than 85% of the multicore part of the tick for 600 ticks: single-threaded for 10 minutes.
   `-Ddifflux.autoFallback=false` turns these spells off.
 
-`/difflux` shows why (`fallback=`), and how much of the tick runs on one thread: `tickMs` (average tick),
-`multicoreMs` (the part ticked on several cores, without pauses), `pausedMs` and `singleThreaded` (the rest, in
-percent of the tick). Island code never waits for the main thread or another island; plugin code
+While anything ticks single-threaded until restart, the console says so every 5 minutes, and `/difflux` shows it
+in red on its first line with the time and the reason. `/difflux` also shows how much of the tick runs on one
+thread: `tickMs` (average tick), `multicoreMs` (the part ticked on several cores, without pauses), `pausedMs` and
+`singleThreaded` (the rest, in percent of the tick).
+
+Why staying up is the default: the failed unit of work can't be rolled back (that would mean recording every block
+and entity change of every island), and crashing doesn't protect the world either. Paper saves all worlds while it
+shuts down after a crash, so the half-finished unit is saved there too. Paper itself already logs and goes on
+after an exception in an entity or block entity tick. Island code never waits for the main thread or another island; plugin code
 that blocks on a main-thread task deadlocks as it would on Paper's main thread.
 
 `/difflux` (ops) shows the island and pause counters since the start, including the plugins and events that paused
@@ -93,7 +102,8 @@ and time, between island phases.
 | `difflux.autoFallback` | `true` | `false` = no single-threaded spells after handoffs or pause-heavy ticks |
 | `difflux.keepPauses` | `true` | `false` = a pause for a far read or write ends right after it, not at the end of the unit of work |
 | `difflux.checkReach` | `false` | log island code that reaches past its limits without a pause (testing, slow) |
-| `difflux.slowStopMillis` | 5000 | a pause that waits this long logs the other island threads' stacks |
+| `difflux.slowStopMillis` | 5000 | a pause that waits this long logs the other island threads' stacks (then once a minute) |
+| `difflux.slowPluginCallMillis` | 100 | a plugin listener that runs longer during the island phase is logged with its plugin |
 | `difflux.fuzz` | `false` | island threads wait for random short moments (testing races; results must not change) |
 | `difflux.profileStw` | `false` | print the top sources of world pauses at shutdown |
 | `difflux.splitSpawn` | `true` | search spawn spots of a crowded island on several cores |
@@ -103,7 +113,8 @@ and time, between island phases.
 | `diffluence.workers` | min(8, threads/2) | Diffluence worker threads |
 
 Islands need Paper's default redstone implementation (`redstone-implementation: VANILLA`); with Eigencraft or
-Alternate Current a world ticks on one thread.
+Alternate Current a world ticks on one thread. Both keep one wire network per world and update it in an order
+that spans the world, so they can't be split into islands without rewriting them. Not planned.
 
 ## Differences from Paper
 
@@ -117,6 +128,12 @@ Difflux is not 1:1 Paper. What can differ:
 - Scheduled block ticks are collected after the chunk loading updates of the tick.
 - The whole-world mob cap is counted before redstone and fluid ticks (per-player caps are exact).
 - The order in which loot tables draw from their random sequences depends on which island gets there first.
+
+Why these stay: making the mob cap count, raids and the custom spawners land exactly where Paper has them needs
+every island to wait for all others between block ticks and the rest of the tick, every tick (a barrier). Only
+mobs added or removed by redstone or water in that same tick change the count, so the barrier would cost more than
+it fixes. Loot sequences can't match Paper either: Paper draws in the order of one thread, and seeding per island
+isn't stable because islands are formed anew every tick.
 
 ## Verification so far
 

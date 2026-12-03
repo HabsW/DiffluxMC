@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.2.10 (Paper 26.3 build 273)
+
+- An exception in island code makes only that world tick single-threaded; the other worlds keep their islands
+- While anything ticks single-threaded until restart, the console says so every 5 minutes and `/difflux` shows it
+  first, with the time and the reason
+- A pause waits for threads that are still running (slow plugin code, a database call), as Paper's tick would; it
+  only goes on without threads that have waited 10 seconds on something it can't trace
+- A thread that ran on during another thread's pause (a handoff, or a wait holding a lock the pause needs) parks
+  again at its next block or entity access
+- Plugin listeners slower than 100 ms while islands tick are logged with the plugin (`/difflux`: `slowPluginCalls`)
+- `/difflux` shows how long plugin code held the plugin lock and how long threads waited for it
+- Plugin code looking up an entity by id or UUID through Minecraft's methods pauses first if it is far away
+- Docs: why errors don't crash, why one plugin lock, why loot, mob cap and raid order can't be exact, Eigencraft
+  and Alternate Current not planned
+
 ## 0.2.9 (Paper 26.3 build 273)
 
 - The shared plugin lock is on by default (`-Ddifflux.pluginLock=false` turns it off): with 100 players and 40

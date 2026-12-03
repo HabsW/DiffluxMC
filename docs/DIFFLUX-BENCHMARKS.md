@@ -88,6 +88,14 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.10 checks (1 run each, 2026-12-03)
+
+Tick-by-tick timing against Paper: 11,590 lines, all equal. Lock probes (also with fuzz) and the chaos plugin with
+`-Ddifflux.autoFallback=false`, so they stay multicore: no errors, plugin goals never on two threads at once, no
+handoffs or stuck pauses. Without that flag the probe and chaos plugins (an NMS goal in every mob) make the server
+go single-threaded for 10 minutes after 30 seconds, since 0.2.9 runs NMS-level plugin code paused. busy-100 with
+the 40 plugins: 47.7 ms, plugin lock held 1.0 s and waited for 0.2 s over the run.
+
 ### 0.2.8 (same session, 2 runs each, 2026-12-03)
 
 Paper 26.3 build 273, Difflux 0.2.8, 6 GB heap (2 GB on 2 cores), 1,200 warmup and 2,400 measured ticks.

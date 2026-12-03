@@ -72,15 +72,38 @@ Two cases let plugin calls interleave (never run at the same moment): plugin cod
 the world to pause, while another island's listener runs inside that pause (the same shape as an event fired from
 inside a listener on Paper); and code that fires an event while holding a lock the running plugin code waits for
 (the second call runs anyway, since the first can't go on; logged once, and the server ticks single-threaded for 10
-minutes). Plugin code that changes a far entity through Minecraft's own methods (health, damage, target, riding) is
-checked too; a far target set by a listener makes the rest of that unit of work run paused. Raw reads of a far
-entity's fields from NMS code are not checked.
+minutes). The thread that ran on parks again at its next block or entity access. Plugin code that changes a far
+entity through Minecraft's own methods (health, damage, target, riding) is checked too, and so is looking an
+entity up by id or UUID through Minecraft's methods; a far target set by a listener makes the rest of that unit of
+work run paused. Plain reads of a far entity's fields (position, motion) from NMS code are not checked: those
+getters are on vanilla's busiest paths (every collision and AI check), and plugin code has to reach a far entity
+first, through the Bukkit API, an entity lookup (both checked) or a nearby entity's target, owner or leash holder
+(that entity then ticks paused).
 
 What isn't covered: a plugin that keeps Minecraft (NMS) entities and reads or changes them directly while they are
 in another island. Plugins that go through the Bukkit API are covered.
 
 With 100 players and 40 plugins the lock ran 5% faster than pausing the world for every listener (47.3 ms vs
-49.9 ms mean tick) and had half as many ticks over 50 ms. `-Ddifflux.pluginLock=false` goes back to pausing the world
+49.9 ms mean tick) and had half as many ticks over 50 ms. `/difflux` shows how long plugin code held the lock
+(`pluginLockHeldMs`) and how long island threads waited for it (`pluginLockWaitMs`).
+
+The lock itself is not what makes a big plugin list slower. In a 3-minute run with 100 players and the 40 plugins
+(0.2.10), plugin code held the lock 1.0 s in total and threads waited 0.2 s for it, while the tick was 47 ms. The
+extra time of a big plugin list is spent outside the lock: about a fifth of the tick ran on one thread (plugin
+tasks, packets, the main thread's share).
+
+Why one lock and not one per plugin: plugin calls cross plugins all the time (Vault, PlaceholderAPI, LuckPerms'
+API, one event going through the listeners of many plugins), so per-plugin locks would have to be taken in an order
+nobody knows beforehand, and two plugins could deadlock each other. Plugins also change Bukkit's own state that isn't
+thread-safe (scoreboards, permissions, metadata, boss bars), which one lock protects for free. A plugin that wants
+to run in parallel can be marked island-safe, or single listeners can be trusted (below).
+
+## Slow plugin code
+
+A listener that runs longer than 100 ms while islands tick (a database or web request on the server thread) is
+logged once every 5 minutes per plugin, with the event, and counted in `/difflux` (`slowPluginCalls=`). Every pause
+and every other plugin call waits for it meanwhile, like Paper's whole tick would. Move such work to an async task.
+`-Ddifflux.slowPluginCallMillis` changes the limit. `-Ddifflux.pluginLock=false` goes back to pausing the world
 for every listener of a plugin that isn't island-safe (0.2.8 and older did that by default).
 
 ## Tested plugins

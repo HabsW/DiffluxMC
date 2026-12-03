@@ -30,7 +30,7 @@ All benchmarks: [docs/DIFFLUX-BENCHMARKS.md](docs/DIFFLUX-BENCHMARKS.md).
 
 ## Download
 
-**[Download difflux-26.3-0.2.9.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.9/difflux-26.3-0.2.9.jar)**
+**[Download difflux-26.3-0.2.10.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.10/difflux-26.3-0.2.10.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
@@ -50,7 +50,7 @@ ticking on another core. Before 0.2.1 memory grew while players explored and mob
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.9.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.10.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are.
@@ -95,7 +95,9 @@ Plugin authors can get full speed by adding `difflux-island-safe: true` to `plug
 [docs/DIFFLUX-PLUGINS.md](docs/DIFFLUX-PLUGINS.md).
 
 Custom entities, goals and brain behaviours that plugins add through Minecraft's internals (NMS) run with the other
-islands paused. Not supported: plugins that replace how the world ticks (their own tick loops through NMS).
+islands paused. A plugin that adds such code to every mob pauses the world so often that Difflux switches to one
+thread for 10 minutes at a time (it's faster then). Not supported: plugins that replace how the world ticks (their
+own tick loops through NMS).
 
 ## Differences from Paper
 
