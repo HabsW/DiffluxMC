@@ -30,7 +30,7 @@ All benchmarks: [docs/DIFFLUX-BENCHMARKS.md](docs/DIFFLUX-BENCHMARKS.md).
 
 ## Download
 
-**[Download difflux-26.3-0.2.10.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.10/difflux-26.3-0.2.10.jar)**
+**[Download difflux-26.3-0.2.11.jar](https://github.com/HabsW/DiffluxMC/releases/download/v0.2.11/difflux-26.3-0.2.11.jar)**
 
 Older and newer versions are on the [releases page](https://github.com/HabsW/DiffluxMC/releases).
 
@@ -50,7 +50,7 @@ ticking on another core. Before 0.2.1 memory grew while players explored and mob
 3. Start it the same way as Paper:
 
 ```
-java -Xms8G -Xmx8G -jar difflux-26.3-0.2.10.jar --nogui
+java -Xms8G -Xmx8G -jar difflux-26.3-0.2.11.jar --nogui
 ```
 
 Configs, worlds and plugins work as they are.
