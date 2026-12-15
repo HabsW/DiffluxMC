@@ -88,6 +88,15 @@ The plugins paused the islands about 2,000 times per tick (without plugins: abou
 ran 19.1 ms in the same session, so this plugin set costs it about a third of its speed. Plugins that listen to
 more frequent events, or a bigger plugin set, cost more.
 
+### 0.2.11 checks (2026-12-15)
+
+- Portal crash: zombies sent from the Nether to a portal with no player near. 0.2.10 crashed within a second in 3 of 3
+  runs; 0.2.11 took 4738 trips (one way and both ways) without a crash or warning
+- Tick-by-tick timing of pistons, TNT, falling blocks and dispensers vs Paper: equal (11590 lines)
+- Redstone and hopper counters vs Paper: equal, except the number of items lying around, which is random in Paper too
+- Farms and natural spawns, 1 run: within normal random differences
+- busy-100, 3 alternating runs each on 8 threads with other programs running: 0.2.10 26.1 ms, 0.2.11 25.4 ms (same)
+
 ### 0.2.10 checks (1 run each, 2026-12-03)
 
 Tick-by-tick timing against Paper: 11,590 lines, all equal. Lock probes (also with fuzz) and the chaos plugin with

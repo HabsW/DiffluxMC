@@ -36,7 +36,8 @@ Older and newer versions are on the [releases page](https://github.com/HabsW/Dif
 
 This is an early version. Back up your worlds and try it on a test copy first.
 
-Update from any older version. Before 0.2.5 island code could read blocks or entities in an area ticking on
+Update from any older version. Before 0.2.11 the server could crash when a mob walked back from the Nether through a
+portal with no overworld player near it. Before 0.2.5 island code could read blocks or entities in an area ticking on
 another core, and plugin code inside mob AI could run on several threads. Before 0.2.4 a plugin listening to
 statistic changes could freeze the server.
 Before 0.2.3 pistons, TNT and falling blocks were one tick late compared to Paper
